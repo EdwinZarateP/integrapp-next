@@ -201,7 +201,9 @@ const TarjetaHabeasData: React.FC<TarjetaHabeasDataProps> = ({ cedulas, veh, cor
   };
 
   const enviarAutorizacion = async (p: PersonaHabeas) => {
-    const correo = (correosEdicion[p.cedula] ?? correoDe(p.cedula)).trim();
+    // (2026-11-30) Fallback al correo de la persona (cuenta/evidencia) cuando
+    // la ficha del vehículo no lo tiene — típico en quien ya autorizó antes.
+    const correo = (correosEdicion[p.cedula] ?? (correoDe(p.cedula) || p.correo || '')).trim();
     const celular = (celularesEdicion[p.cedula] ?? celularDe(p.cedula)).trim();
     if (!correo || !correo.includes('@')) {
       // Swal no está en esta página: mensaje inline por estado.
@@ -235,7 +237,9 @@ const TarjetaHabeasData: React.FC<TarjetaHabeasDataProps> = ({ cedulas, veh, cor
       if (data.estado === 'ya_autorizado') {
         estado = 'La persona ya tenía autorización registrada.';
       } else {
-        estado = `Correo enviado a ${correo}`;
+        estado = data.completar_declaraciones
+          ? `Correo enviado a ${correo} para COMPLETAR las declaraciones faltantes (acepta todas las de la versión vigente).`
+          : `Correo enviado a ${correo}`;
         // whatsapp=true solo cuando Meta respondió 200.
         if (celular) estado += data.whatsapp
           ? ` y WhatsApp a ${celular}`
@@ -285,6 +289,15 @@ const TarjetaHabeasData: React.FC<TarjetaHabeasDataProps> = ({ cedulas, veh, cor
     }
     if (!p.aceptaciones.length) {
       return { texto: 'Sin aceptación digital — usar link o papel', color: '#b9770e', fondo: '#fdf3e0' };
+    }
+    // (2026-11-30) Autorizó pero le faltan declaraciones exigidas de la
+    // política vigente (p. ej. la Declaración 8 — SLA): ámbar, no verde.
+    const faltan = faltantesDe(p);
+    if (faltan.length) {
+      return {
+        texto: `Falta ${faltan.length === 1 ? '1 declaración' : `${faltan.length} declaraciones`} — reenviar link`,
+        color: '#b9770e', fondo: '#fdf3e0',
+      };
     }
     return { texto: 'Autorización registrada', color: '#1e8449', fondo: '#eafaf1' };
   };
@@ -433,8 +446,12 @@ const TarjetaHabeasData: React.FC<TarjetaHabeasDataProps> = ({ cedulas, veh, cor
                   </>
                 )}
 
-                {/* Sin evidencia → Seguridad puede enviar el link o registrar papel. */}
-                {sinEvidencia && (
+                {/* Sin evidencia, o con evidencia PARCIAL (faltan declaraciones
+                    exigidas de la política vigente — Declaración 8 SLA,
+                    2026-11-30) → Seguridad puede (re)enviar el link o registrar
+                    papel. El backend reenvía solo cuando faltan declaraciones;
+                    el autorizado completo sigue sin envío. */}
+                {(sinEvidencia || faltantesDe(p).length > 0) && (
                   <div style={{
                     display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center',
                     background: '#fff', border: '1px dashed #d6dee8', borderRadius: 8,
@@ -472,7 +489,9 @@ const TarjetaHabeasData: React.FC<TarjetaHabeasDataProps> = ({ cedulas, veh, cor
                       }}
                       title="Envía un enlace (30 días) por correo y, si hay celular, también por WhatsApp"
                     >
-                      <FaEnvelope /> {p.token_pendiente ? 'Reenviar' : 'Enviar autorización'}
+                      <FaEnvelope /> {p.token_pendiente
+                        ? 'Reenviar'
+                        : (sinEvidencia ? 'Enviar autorización' : 'Completar declaraciones')}
                     </button>
                     <button
                       type="button"

@@ -302,12 +302,22 @@ const HistoricoPedidosP: React.FC = () => {
     const regionalCookie = document.cookie.match(/(^| )regionalPedidosCookie=([^;]+)/)?.[2] || '';
 
     if (!perfilCookie) { router.replace('/LoginUsuario'); return; }
+    // (2026-11-30) Perfil ADICIONAL VISUALIZADOR (por-USUARIO): el usuario con
+    // otro perfil principal (p. ej. FINANCIERO) entra AQUÍ en modo VISUALIZADOR
+    // — solo lectura, mismo tratamiento que el perfil principal de ese nombre.
+    let perfilEfectivo = perfilCookie;
     if (!['ADMIN', 'ANALISTA', 'CONTROL', 'COORDINADOR', 'OPERATIVO', 'VISUALIZADOR'].includes(perfilCookie)) {
-      router.replace(hogarPorPerfil());
-      return;
+      let adicional = false;
+      try {
+        const info = document.cookie.match(/(^| )usuarioInfoPedidosCookie=([^;]+)/)?.[2];
+        const parseado = info ? (JSON.parse(decodeURIComponent(info)) as { perfiles_adicionales?: string[] }) : null;
+        adicional = (parseado?.perfiles_adicionales || []).map(p => p.toUpperCase()).includes('VISUALIZADOR');
+      } catch { /* sin info */ }
+      if (!adicional) { router.replace(hogarPorPerfil()); return; }
+      perfilEfectivo = 'VISUALIZADOR';
     }
 
-    setPerfil(perfilCookie);
+    setPerfil(perfilEfectivo);
 
     const CEDI_MAP: Record<string, string> = { 'CO04': 'BARRANQUILLA', 'CO05': 'CALI', 'CO06': 'BUCARAMANGA', 'CO07': 'FUNZA', 'CO09': 'MEDELLIN' };
     if (regionalCookie.startsWith('CO')) {
@@ -316,7 +326,7 @@ const HistoricoPedidosP: React.FC = () => {
       setCentroDistribucion(regionalCookie);
     }
 
-    cargarHistorico(hoy, hoy, perfilCookie, regionalCookie.startsWith('CO') ? CEDI_MAP[regionalCookie] || regionalCookie : regionalCookie);
+    cargarHistorico(hoy, hoy, perfilEfectivo, regionalCookie.startsWith('CO') ? CEDI_MAP[regionalCookie] || regionalCookie : regionalCookie);
   }, [router]);
 
   const cargarHistorico = async (fInicio: string, fFin: string, perfilVal?: string, centroVal?: string, regionalVal?: string, usoVal?: string) => {

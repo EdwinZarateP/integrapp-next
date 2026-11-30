@@ -107,8 +107,12 @@ const IndicadoresMenu: React.FC = () => {
 
   // VISUALIZADOR: atajos a los históricos de solo lectura desde este panel
   // (es su única puerta de entrada, ya que no pasa por el selector de portales).
+  // (2026-11-30) También para el perfil ADICIONAL VISUALIZADOR (por-USUARIO —
+  // p. ej. un FINANCIERO con el checkbox en GestionUsuarios): HistoricoPedidos
+  // lo recibe en modo VISUALIZADOR (solo lectura); PedidosCompletados no tiene
+  // guard de perfil y HistoricoOtrosCostos ya permite FINANCIERO de por sí.
   const indicadoresVisualizador =
-    datosUsuario?.perfil === 'VISUALIZADOR'
+    datosUsuario?.perfil === 'VISUALIZADOR' || esVisualizadorAdicional
       ? [
           {
             id: 'pedidos-completados',

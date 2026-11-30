@@ -436,12 +436,14 @@ const RevisionVehiculos: React.FC<RevisionVehiculosProps> = ({ vistaInicial }) =
     }
   };
 
-  const fetchAprobados = async (query: string): Promise<Vehiculo[]> => {
+  const fetchAprobados = async (query: string, pagina = 1): Promise<Vehiculo[]> => {
     setCargando(true);
     try {
       const res = await axios.get<{ vehiculos: Vehiculo[]; total?: number }>(
         `${API_BASE}/vehiculos/obtener-aprobados-paginados`,
-        { params: { search: query, limit: 10 } }
+        // (2026-11-30) `page` server-side: la bandeja solo traía la 1ª página
+        // y la paginación de la UI no existía para Aprobados.
+        { params: { search: query, limit: vehiclesPerPage, page: pagina } }
       );
       const list = res.data.vehiculos || [];
       setVehiculosAprobados(list);
@@ -493,13 +495,15 @@ const RevisionVehiculos: React.FC<RevisionVehiculosProps> = ({ vistaInicial }) =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vista, pestanaActiva, seleccionado, tickPopstate]);
 
-  // Aprobados se consulta al backend (paginado + búsqueda) al entrar a la pestaña.
+  // Aprobados se consulta al backend (paginado + búsqueda) al entrar a la
+  // pestaña. (2026-11-30) `currentPage` en las deps: cambiar de página
+  // re-consulta al backend (la paginación de Aprobados es server-side).
   useEffect(() => {
     if (vista !== 'bandejas' || pestanaActiva !== "aprobados") return;
     if (placaPendienteRef.current && !seleccionado) return; // primero el panel
-    fetchAprobados(busquedaConfirmada);
+    fetchAprobados(busquedaConfirmada, currentPage);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vista, pestanaActiva, busquedaConfirmada, seleccionado, tickPopstate]);
+  }, [vista, pestanaActiva, busquedaConfirmada, currentPage, seleccionado, tickPopstate]);
 
   /* ---------------------------------------------------------------- */
   /* BÚSQUEDA Y PAGINACIÓN                                            */
@@ -530,8 +534,14 @@ const RevisionVehiculos: React.FC<RevisionVehiculosProps> = ({ vistaInicial }) =
     [listaActiva, idPadrino]);
   const listaVisible = soloMisPlacas ? misPlacas : listaActiva;
 
-  // Paginación solo para "En revisión" (la bandeja más larga).
-  const totalPages = pestanaActiva === "revision" ? Math.ceil(listaVisible.length / vehiclesPerPage) : 1;
+  // Paginación para "En revisión" (slice local) y para "Aprobados"
+  // (server-side: el backend pagina y aquí solo se calcula el total de
+  // páginas con el `total` real que devuelve el endpoint — 2026-11-30).
+  const totalPages = pestanaActiva === "revision"
+    ? Math.ceil(listaVisible.length / vehiclesPerPage)
+    : pestanaActiva === "aprobados" && totalAprobados != null
+      ? Math.max(1, Math.ceil(totalAprobados / vehiclesPerPage))
+      : 1;
   const paginaActual = useMemo(() => {
     if (pestanaActiva !== "revision") return listaVisible;
     const inicio = (currentPage - 1) * vehiclesPerPage;
@@ -606,7 +616,7 @@ const RevisionVehiculos: React.FC<RevisionVehiculosProps> = ({ vistaInicial }) =
     cacheBandejasRef.current = {};
     limpiarCacheBandejasSesion();
     const frescos = pestanaActiva === "aprobados"
-      ? await fetchAprobados(busquedaConfirmada)
+      ? await fetchAprobados(busquedaConfirmada, currentPage)
       : await cargarBandeja(Cookies.get("seguridadId") || "", pestanaActiva, true);
     // Re-apertura con el objeto FRESCO (por si el cambio movió de bandeja, se
     // busca en la lista nueva; si no está, el mecanismo de placa pendiente la
