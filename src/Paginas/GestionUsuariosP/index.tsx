@@ -332,11 +332,15 @@ const GestionUsuariosP: React.FC = () => {
 
   // (2026-10-15) Perfil ADICIONAL PADRINO: el usuario conserva su perfil
   // principal y GANA la entrada al portal de Seguridad en modo simplificado.
-  // Solo aplica a perfiles que no sean SEGURIDAD/ADMIN/PADRINO (redundante).
-  const togglePadrinoAdicional = async (usuario: BaseUsuario) => {
+  // (2026-11-30) Segundo adicional VISUALIZADOR: solo lectura del portal
+  // «Mis Indicadores». El toggle PRESERVA los demás adicionales (antes el
+  // toggle de Padrino enviaba [] y borraba cualquier otro que hubiera).
+  const toggleAdicional = async (usuario: BaseUsuario, adicional: 'PADRINO' | 'VISUALIZADOR') => {
     if (!usuario.id) return;
-    const tiene = (usuario.perfiles_adicionales || []).map(p => p.toUpperCase()).includes('PADRINO');
-    const nuevos = tiene ? [] : ['PADRINO'];
+    const actuales = (usuario.perfiles_adicionales || [])
+      .map(p => p.toUpperCase()).filter(p => p === 'PADRINO' || p === 'VISUALIZADOR');
+    const tiene = actuales.includes(adicional);
+    const nuevos = tiene ? actuales.filter(p => p !== adicional) : [...actuales, adicional];
     setGuardandoPerfil(usuario.id); // reutiliza el estado de "guardando perfil"
     try {
       const res = await actualizarPerfilesAdicionales(usuario.id, nuevos);
@@ -348,6 +352,8 @@ const GestionUsuariosP: React.FC = () => {
       setGuardandoPerfil(null);
     }
   };
+
+  const togglePadrinoAdicional = (usuario: BaseUsuario) => toggleAdicional(usuario, 'PADRINO');
 
   const confirmarCambioPerfil = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -657,6 +663,21 @@ const GestionUsuariosP: React.FC = () => {
                               <span>+ Padrino</span>
                             </label>
                           )}
+                          {/* (2026-11-30) Adicional VISUALIZADOR: solo lectura del
+                              portal «Mis Indicadores» — por usuario, no por perfil
+                              (p. ej. UN FINANCIERO, no todos). Redundante para
+                              ADMIN y VISUALIZADOR principal. */}
+                          {activo && !['ADMIN', 'VISUALIZADOR'].includes(u.perfil) && (
+                            <label className="GU-padrino-adicional" title="Agrega el portal «Mis Indicadores» en modo Visualizador: solo lectura, ve todos los dashboards publicados. Su perfil principal no cambia — p. ej. un FINANCIERO marcado aquí, y los demás FINANCIERO no ven nada nuevo.">
+                              <input
+                                type="checkbox"
+                                checked={(u.perfiles_adicionales || []).map(p => p.toUpperCase()).includes('VISUALIZADOR')}
+                                disabled={guardandoPerfil === u.id}
+                                onChange={() => toggleAdicional(u, 'VISUALIZADOR')}
+                              />
+                              <span>+ Visualizador</span>
+                            </label>
+                          )}
                         </td>
                         <td>{u.regional}</td>
                         {/* (2026-10-29) Clientes asignables (catálogo clientes_siscore):
@@ -922,7 +943,9 @@ const GestionUsuariosP: React.FC = () => {
                       </div>
                     );
                   })()}
-                  {/* (2026-10-15) Perfil adicional: crear ya con acceso Padrino. */}
+                  {/* (2026-10-15) Perfil adicional: crear ya con acceso Padrino.
+                      (2026-11-30) Los checkboxes PRESERVAN los demás adicionales
+                      y llega el segundo: + Visualizador (Mis Indicadores). */}
                   {!['SEGURIDAD', 'ADMIN', 'PADRINO', 'CLIENTE_FMC', 'CLIENTE_ESTUDIOS'].includes(form.perfil) && (
                     <label className="GU-padrino-adicional" title="Podrá entrar además al portal de Seguridad en modo Padrino (cargar documentos y datos, sin autorizar nada).">
                       <input
@@ -930,10 +953,27 @@ const GestionUsuariosP: React.FC = () => {
                         checked={(form.perfiles_adicionales || []).includes('PADRINO')}
                         onChange={e => setForm(f => ({
                           ...f,
-                          perfiles_adicionales: e.target.checked ? ['PADRINO'] : [],
+                          perfiles_adicionales: e.target.checked
+                            ? [...new Set([...(f.perfiles_adicionales || []).filter(p => p !== 'PADRINO'), 'PADRINO'])]
+                            : (f.perfiles_adicionales || []).filter(p => p !== 'PADRINO'),
                         }))}
                       />
                       <span>+ Padrino (portal Seguridad simplificado)</span>
+                    </label>
+                  )}
+                  {!['ADMIN', 'VISUALIZADOR', 'CLIENTE_FMC', 'CLIENTE_ESTUDIOS'].includes(form.perfil) && (
+                    <label className="GU-padrino-adicional" title="Podrá entrar además al portal «Mis Indicadores» en modo Visualizador (solo lectura, todos los dashboards publicados) — por usuario: los demás usuarios de su perfil no cambian.">
+                      <input
+                        type="checkbox"
+                        checked={(form.perfiles_adicionales || []).map(p => p.toUpperCase()).includes('VISUALIZADOR')}
+                        onChange={e => setForm(f => ({
+                          ...f,
+                          perfiles_adicionales: e.target.checked
+                            ? [...new Set([...(f.perfiles_adicionales || []).filter(p => p.toUpperCase() !== 'VISUALIZADOR'), 'VISUALIZADOR'])]
+                            : (f.perfiles_adicionales || []).filter(p => p.toUpperCase() !== 'VISUALIZADOR'),
+                        }))}
+                      />
+                      <span>+ Visualizador (portal Mis Indicadores, solo lectura)</span>
                     </label>
                   )}
                 </div>

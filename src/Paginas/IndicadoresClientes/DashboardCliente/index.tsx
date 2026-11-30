@@ -232,10 +232,12 @@ const SEGMENTOS_OT: { clave: keyof BucketOT; color: string; etiqueta: string; ex
 // CLIENTE externo NO ve nada de Monitor; los perfiles internos habilitados
 // para el portal lo ven con el aviso «posible carro sin planillar».
 // (2026-11-11: +OPERATIVO, que entró al portal el mismo día)
+// (2026-11-30: + el adicional VISUALIZADOR, por-USUARIO en perfiles_adicionales)
 const PERFILES_PORTAL_INTERNO = ['ADMIN', 'VISUALIZADOR', 'ANALISTA', 'OPERATIVO'];
-const ocultarMonitorSinCoincidencia = (vh: unknown, perfil?: string) =>
+const ocultarMonitorSinCoincidencia = (vh: unknown, perfil?: string, esVisualizadorAdicional?: boolean) =>
   (vh as { coincide_guia?: boolean } | null)?.coincide_guia === false
-  && !PERFILES_PORTAL_INTERNO.includes((perfil || '').toUpperCase());
+  && !PERFILES_PORTAL_INTERNO.includes((perfil || '').toUpperCase())
+  && !esVisualizadorAdicional;
 
 
 // (2026-10-30) OT agregado por un campo PG (ciudad_destino / destinatario)
@@ -428,6 +430,9 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
 
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [datosUsuario, setDatosUsuario] = useState<{ usuario: string; perfil?: string; regional?: string } | null>(null);
+  // (2026-11-30) Perfil ADICIONAL VISUALIZADOR (checkbox por-USUARIO en
+  // GestionUsuarios): misma visibilidad del Monitor que VISUALIZADOR principal.
+  const [esVisualizadorAdicional, setEsVisualizadorAdicional] = useState(false);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [serieMensual, setSerieMensual] = useState<SerieCajas[]>([]);
@@ -805,6 +810,15 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
     const regionalMatch = document.cookie.match(/(^| )regionalPedidosCookie=([^;]+)/);
     if (usuarioMatch) {
       setDatosUsuario({ usuario: usuarioMatch[2], perfil: perfilMatch?.[2], regional: regionalMatch?.[2] });
+      // (2026-11-30) Adicional VISUALIZADOR (por-USUARIO): misma visibilidad
+      // de Monitor que el VISUALIZADOR principal.
+      try {
+        const info = document.cookie.match(/(^| )usuarioInfoPedidosCookie=([^;]+)/)?.[2];
+        const parseado = info ? (JSON.parse(decodeURIComponent(info)) as { perfiles_adicionales?: string[] }) : null;
+        setEsVisualizadorAdicional(
+          (parseado?.perfiles_adicionales || []).map(p => p.toUpperCase()).includes('VISUALIZADOR'),
+        );
+      } catch { /* sin info */ }
     }
     // (2026-11-19) Telemetría: pageview al montar con la pestaña inicial
     // (incluye la de ?pestana= en la URL). El ref neutraliza StrictMode dev.
@@ -3363,7 +3377,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
                           ve NADA de Monitor). */}
                       {resultadoGuiaOp.vehiculo?.vehiculo?.coincide_guia === false
                         && String(resultadoGuiaOp.vehiculo.vehiculo.estado_viaje || '').trim().toLowerCase() !== 'finalizado'
-                        && !ocultarMonitorSinCoincidencia(resultadoGuiaOp.vehiculo.vehiculo, datosUsuario?.perfil) && (
+                        && !ocultarMonitorSinCoincidencia(resultadoGuiaOp.vehiculo.vehiculo, datosUsuario?.perfil, esVisualizadorAdicional) && (
                         <p
                           className="DC-opVehiculoAviso"
                           title="Ninguna de las guías de este vehículo aparece en las remesas del manifiesto vigente de Monitor: la posición puede ser de otro despacho de la placa (p. ej. de otro cliente) y no del viaje de esta guía."
@@ -3407,7 +3421,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
                           // está Finalizado — la ETA sería de un viaje que ya
                           // terminó (caso 801227068: ETA de hace 2 meses).
                           && String(resultadoGuiaOp.vehiculo.vehiculo.estado_viaje || '').trim().toLowerCase() !== 'finalizado'
-                          && !ocultarMonitorSinCoincidencia(resultadoGuiaOp.vehiculo.vehiculo, datosUsuario?.perfil) && (() => {
+                          && !ocultarMonitorSinCoincidencia(resultadoGuiaOp.vehiculo.vehiculo, datosUsuario?.perfil, esVisualizadorAdicional) && (() => {
                           const v = resultadoGuiaOp.vehiculo!.vehiculo!;
                           return (
                             <div
@@ -3657,7 +3671,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
                         // perfiles internos del portal (ADMIN/VISUALIZADOR/
                         // ANALISTA) sí lo ven, con el aviso «posible carro
                         // sin planillar».
-                        && !ocultarMonitorSinCoincidencia(resultadoGuiaOp.vehiculo.vehiculo, datosUsuario?.perfil)
+                        && !ocultarMonitorSinCoincidencia(resultadoGuiaOp.vehiculo.vehiculo, datosUsuario?.perfil, esVisualizadorAdicional)
                         // (2026-11-11, caso 801227068) Manifiesto FINALIZADO:
                         // no se ve NADA de Monitor — la placa no tiene viaje
                         // en curso y la posición/ETA son de un despacho que ya

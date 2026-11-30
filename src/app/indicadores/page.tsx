@@ -9,6 +9,9 @@ const IndicadoresMenu: React.FC = () => {
   const router = useRouter();
 
   const [datosUsuario, setDatosUsuario] = useState<{ usuario: string; perfil?: string; regional?: string } | null>(null);
+  // (2026-11-30) Perfil ADICIONAL VISUALIZADOR (por usuario, cookie de login):
+  // p. ej. un FINANCIERO con el checkbox «+ Visualizador» en GestionUsuarios.
+  const [esVisualizadorAdicional, setEsVisualizadorAdicional] = useState(false);
 
   useEffect(() => {
     const usuarioMatch = document.cookie.match(/(^| )usuarioPedidosCookie=([^;]+)/);
@@ -27,6 +30,13 @@ const IndicadoresMenu: React.FC = () => {
         perfil: perfilMatch?.[2],
         regional: regionalMatch?.[2],
       });
+      try {
+        const info = document.cookie.match(/(^| )usuarioInfoPedidosCookie=([^;]+)/)?.[2];
+        const parseado = info ? (JSON.parse(decodeURIComponent(info)) as { perfiles_adicionales?: string[] }) : null;
+        setEsVisualizadorAdicional(
+          (parseado?.perfiles_adicionales || []).map(p => p.toUpperCase()).includes('VISUALIZADOR'),
+        );
+      } catch { /* sin info */ }
     } else {
       // Si no hay usuario, redirigir al login
       router.push('/LoginUsuario');
@@ -58,8 +68,11 @@ const IndicadoresMenu: React.FC = () => {
   // publicados sin asignación).
   // (2026-11-10) También para ANALISTA (ve los indicadores del portal cliente).
   // (2026-11-11) También para OPERATIVO (Trazabilidad: citas/novedades del día).
+  // (2026-11-30) Y para cualquier perfil con el adicional VISUALIZADOR
+  // (por-USUARIO en perfiles_adicionales, p. ej. un FINANCIERO).
   const indicadoresAdmin =
-    ['ADMIN', 'VISUALIZADOR', 'ANALISTA', 'OPERATIVO'].includes(datosUsuario?.perfil || '')
+    ['ADMIN', 'VISUALIZADOR', 'ANALISTA', 'OPERATIVO'].includes(datosUsuario?.perfil || '') ||
+    esVisualizadorAdicional
       ? [
           {
             id: 'mis-clientes',

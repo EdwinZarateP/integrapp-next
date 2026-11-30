@@ -5,22 +5,32 @@
  * cae directo en Otros Costos — elige entre Otros Costos y el Módulo
  * Financiero. No rompe nada: Otros Costos sigue intacto y los demás flujos
  * del perfil FINANCIERO no cambian.
+ * (2026-11-30) Tercera tarjeta para quien tenga el perfil ADICIONAL
+ * VISUALIZADOR (checkbox por-USUARIO en GestionUsuarios): portal «Mis
+ * Indicadores» en solo lectura. Los demás FINANCIERO no la ven.
  */
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
-import { FaCoins, FaFileInvoiceDollar, FaSignOutAlt } from 'react-icons/fa';
+import { FaChartLine, FaCoins, FaFileInvoiceDollar, FaSignOutAlt } from 'react-icons/fa';
 import { LOGO_INTEGRA } from '@/Funciones/logoIntegra';
 import './estilos.css';
 
 export default function EleccionFinancieroP() {
   const router = useRouter();
   const [nombre, setNombre] = useState('');
+  const [esVisualizadorAdicional, setEsVisualizadorAdicional] = useState(false);
 
   useEffect(() => {
     const info = document.cookie.match(/(^| )usuarioInfoPedidosCookie=([^;]+)/)?.[2];
     if (info) {
-      try { setNombre(JSON.parse(decodeURIComponent(info)).nombre ?? ''); } catch { /* sin info */ }
+      try {
+        const parseado = JSON.parse(decodeURIComponent(info)) as { nombre?: string; perfiles_adicionales?: string[] };
+        setNombre(parseado.nombre ?? '');
+        setEsVisualizadorAdicional(
+          (parseado.perfiles_adicionales || []).map(p => p.toUpperCase()).includes('VISUALIZADOR'),
+        );
+      } catch { /* sin info */ }
     }
     // Si no es FINANCIERO, no tiene nada que elegir aquí.
     const perfil = document.cookie.match(/(^| )perfilPedidosCookie=([^;]+)/)?.[2];
@@ -37,6 +47,10 @@ export default function EleccionFinancieroP() {
   };
 
   const irAFinanciero = () => router.push('/Financiero');
+
+  // (2026-11-30) Solo con el adicional VISUALIZADOR: hub de indicadores (de
+  // ahí entra al portal «Mis Indicadores», solo lectura).
+  const irAIndicadores = () => router.push('/indicadores');
 
   const cerrarSesion = () => {
     document.cookie.split(';').forEach((c) => {
@@ -69,6 +83,13 @@ export default function EleccionFinancieroP() {
             <span className="EF-titulo">Módulo Financiero</span>
             <span className="EF-desc">Requisiciones, traslados, viajes, facturas DIAN y tesorería</span>
           </button>
+          {esVisualizadorAdicional && (
+            <button className="EF-tarjeta" onClick={irAIndicadores}>
+              <span className="EF-icono EF-iconoVerde"><FaChartLine /></span>
+              <span className="EF-titulo">Indicadores</span>
+              <span className="EF-desc">Dashboards de operación y por cliente (solo lectura)</span>
+            </button>
+          )}
         </div>
       </main>
 

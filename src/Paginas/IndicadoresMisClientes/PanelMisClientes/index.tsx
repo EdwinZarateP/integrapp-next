@@ -14,7 +14,19 @@ import './estilos.css';
 // sus clientes asignados), ADMIN (pruebas/soporte), VISUALIZADOR (solo
 // lectura, ve todos los dashboards publicados — 2026-11-05), ANALISTA
 // (mismo tratamiento — 2026-11-10) y OPERATIVO (2026-11-11).
+// (2026-11-30) Además, CUALQUIER perfil con el adicional VISUALIZADOR en
+// `perfiles_adicionales` (cookie usuarioInfoPedidosCookie): por-USUARIO —
+// p. ej. un FINANCIERO marcado en GestionUsuarios, no todo el perfil.
 const PERFILES_PERMITIDOS = ['CLIENTE', 'ADMIN', 'VISUALIZADOR', 'ANALISTA', 'OPERATIVO'];
+
+const tieneAdicionalVisualizador = (): boolean => {
+  try {
+    const info = document.cookie.match(/(^| )usuarioInfoPedidosCookie=([^;]+)/)?.[2];
+    if (!info) return false;
+    const parseado = JSON.parse(decodeURIComponent(info)) as { perfiles_adicionales?: string[] };
+    return (parseado.perfiles_adicionales || []).map(p => p.toUpperCase()).includes('VISUALIZADOR');
+  } catch { return false; }
+};
 
 // Cliente del panel (respuesta de /indicadores-cliente/mis-indicadores)
 interface ClienteAsignado {
@@ -50,7 +62,7 @@ const PanelMisClientes: React.FC = () => {
     const perfilMatch = document.cookie.match(/(^| )perfilPedidosCookie=([^;]+)/);
     const regionalMatch = document.cookie.match(/(^| )regionalPedidosCookie=([^;]+)/);
     const perfil = perfilMatch?.[2] || '';
-    if (!usuarioMatch || !PERFILES_PERMITIDOS.includes(perfil)) {
+    if (!usuarioMatch || (!PERFILES_PERMITIDOS.includes(perfil) && !tieneAdicionalVisualizador())) {
       router.replace('/LoginUsuario');
       return;
     }
