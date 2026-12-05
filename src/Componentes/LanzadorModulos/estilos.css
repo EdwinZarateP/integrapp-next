@@ -62,6 +62,13 @@
    a la derecha de él. Debajo de 900px ese sidebar pasa a drawer (oculto),
    así que la pestaña vuelve al borde. */
 .lmz-pestania--juntoSidebar { left: 262px; }
+/* (2026-12-05) El sidebar de /revision colapsa a un riel de 64px: la clase
+   revx-sidebar-riel en <body> (la pone RevisionVehiculos) corre la pestaña
+   con él. En móvil no aplica (el sidebar ahí es drawer y la regla de 900px
+   manda por cascada al estar esta dentro de min-width). */
+@media (min-width: 901px) {
+  body.revx-sidebar-riel .lmz-pestania--juntoSidebar { left: 64px; }
+}
 @media (max-width: 900px) {
   .lmz-pestania--juntoSidebar { left: 0; }
 }

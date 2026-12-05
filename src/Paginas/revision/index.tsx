@@ -8,6 +8,7 @@ import {
   FaSearch, FaTimes, FaBars, FaChevronDown, FaHome, FaSignOutAlt,
   FaHourglassHalf, FaClipboardList, FaCheckCircle, FaBan, FaFileExcel, FaSyncAlt, FaUserPlus,
   FaHistory, FaTimesCircle, FaChartBar,
+  FaAngleDoubleLeft, FaAngleDoubleRight,
 } from "react-icons/fa";
 import ListaVehiculos from "./componentes/ListaVehiculos";
 import PanelDetalle from "./componentes/PanelDetalle";
@@ -672,6 +673,36 @@ const RevisionVehiculos: React.FC<RevisionVehiculosProps> = ({ vistaInicial }) =
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
+  /* --- Riel de iconos (2026-12-05) -------------------------------------
+     El sidebar de ESCRITRIO colapsa a 64px con solo iconos (patrón
+     SidebarModulos de /Modulos), persistido en localStorage. La clase raíz
+     revx-app--colapsada solo alcanza al contenedor de escritorio por CSS:
+     el drawer móvil siempre va expandido. */
+  const [menuColapsado, setMenuColapsado] = useState(false);
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem("integrapp.revx.sidebarColapsada") === "1") {
+        setMenuColapsado(true);
+      }
+    } catch { /* sin localStorage */ }
+  }, []);
+  // Espejo del colapso en <body>: la pestaña MÓDULOS del LanzadorModulos
+  // (fuera de este árbol) se corre a la derecha del sidebar de /revision
+  // (left 262px) y debe seguirlo cuando colapsa a 64px (fix 2026-12-05).
+  useEffect(() => {
+    document.body.classList.toggle("revx-sidebar-riel", menuColapsado);
+    return () => document.body.classList.remove("revx-sidebar-riel");
+  }, [menuColapsado]);
+  const alternarSidebar = () => {
+    setMenuColapsado((prev) => {
+      const nuevo = !prev;
+      try {
+        window.localStorage.setItem("integrapp.revx.sidebarColapsada", nuevo ? "1" : "0");
+      } catch { /* sin localStorage */ }
+      return nuevo;
+    });
+  };
+
   /* ---------------------------------------------------------------- */
   /* SHELL (patrón PortalSeguridad, branding IntegrApp)               */
   /* ---------------------------------------------------------------- */
@@ -692,11 +723,23 @@ const RevisionVehiculos: React.FC<RevisionVehiculosProps> = ({ vistaInicial }) =
         <div className="revx-logo-texto">
           <small>{esPadrino() ? "Padrino · Documentos" : "Seguridad · Revisión"}</small>
         </div>
+        {/* Contrae el sidebar de escritorio a un riel de iconos (64px).
+            stopPropagation: el clic no debe disparar el «volver al inicio»
+            del contenedor del logo. Se oculta en el drawer móvil por CSS. */}
+        <button
+          className="revx-sidebar-toggle"
+          onClick={(e) => { e.stopPropagation(); alternarSidebar(); }}
+          title={menuColapsado ? "Expandir menú" : "Contraer menú"}
+          aria-label={menuColapsado ? "Expandir menú" : "Contraer menú"}
+        >
+          {menuColapsado ? <FaAngleDoubleRight /> : <FaAngleDoubleLeft />}
+        </button>
       </div>
       <nav className="revx-sidebar-nav">
         {navItems.map(item => (
           <button
             key={item.id}
+            title={item.etiqueta}
             className={`revx-nav-item ${vista === 'bandejas' && pestanaActiva === item.id ? "revx-nav-activo" : ""}`}
             onClick={() => {
               setVista('bandejas');
@@ -715,6 +758,7 @@ const RevisionVehiculos: React.FC<RevisionVehiculosProps> = ({ vistaInicial }) =
         <button
           className={`revx-nav-item ${vista === 'alta' ? "revx-nav-activo" : ""}`}
           onClick={() => { setVista('alta'); setMenuLateralAbierto(false); }}
+          title="Alta de vehículo"
         >
           <FaUserPlus />
           <span>Alta de vehículo</span>
@@ -749,7 +793,7 @@ const RevisionVehiculos: React.FC<RevisionVehiculosProps> = ({ vistaInicial }) =
   );
 
   return (
-    <div className="revx-app">
+    <div className={`revx-app${menuColapsado ? " revx-app--colapsada" : ""}`}>
       {/* Desktop: sidebar fija; móvil (≤900px): drawer con overlay. */}
       <div className="revx-sidebar-escritorio">{sidebar}</div>
       {menuLateralAbierto && (

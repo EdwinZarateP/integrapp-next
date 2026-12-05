@@ -1185,3 +1185,17 @@ Los headers propios (Ped-*, PC-*, IM-*, UP-* de uso-app/uso-kabi y fin-header de
 ### Ajuste (2026-11-25, 11.ª tanda bis 3): partículas SOLO en la franja del header
 
 A pedido del usuario: los efectos NO van sobre el área de trabajo. El overlay de `EfectoTemporada` pasó de pantalla completa a `height: 64px` (la franja del header unificado) — los copos/calabazas/corazones caen dentro del header y desaparecen en su borde inferior; el resto de la pantalla queda limpio. Partículas recalibradas para el recorrido corto (más pequeñas y rápidas). El color de temporada del filo se mantiene.
+
+## Actualizaciones Recientes (2026-11-30)
+
+### Perfil ADICIONAL VISUALIZADOR en la UI (por-USUARIO) + accesos al portal de indicadores
+
+Backend asociado en `integrappi/README.md` (2026-11-30). Un FINANCIERO (u otro perfil) con `'VISUALIZADOR'` en `perfiles_adicionales` (cookie `usuarioInfoPedidosCookie`, que ya la llevaba desde 2026-10-15) gana acceso de SOLO LECTURA al portal «Mis Indicadores»:
+
+- **GestionUsuariosP**: checkbox «+ Visualizador» en la tabla y en el formulario de creación. FIX: `togglePadrinoAdicional` enviaba `[]` al desmarcar y BORRABA cualquier otro adicional — ahora `toggleAdicional(usuario, 'PADRINO'|'VISUALIZADOR')` preserva la lista completa (backend normaliza de todos modos).
+- **PanelMisClientes** (`/indicadores/mis-clientes`): el guard acepta `perfil ∈ PERFILES_PERMITIDOS` **o** adicional VISUALIZADOR (helper local `tieneAdicionalVisualizador()` sobre la cookie `usuarioInfoPedidosCookie`).
+- **Hub `/indicadores`** (`app/indicadores/page.tsx`): tarjeta «Mis Indicadores (portal clientes)» también para el adicional (`esVisualizadorAdicional`); ídem las tarjetas de solo lectura (Pedidos Completados, Histórico de Pedidos, Histórico Otros Costos — pedido del usuario).
+- **EleccionFinancieroP**: tercera tarjeta «Indicadores» SOLO para quien tiene el adicional (los demás FINANCIERO no la ven). Enlaza al hub.
+- **DashboardCliente**: paridad del Monitor — `ocultarMonitorSinCoincidencia(vh, perfil, esVisualizadorAdicional)` (3 call sites).
+- **HistoricoPedidosP**: única de las 3 históricos con guard — quien no está en la lista entra como `perfilEfectivo='VISUALIZADOR'` si tiene el adicional (solo lectura + export, sin acciones ADMIN/ANALISTA); sin adicional, redirect como siempre. PedidosCompletados NO tiene guard de perfil; HistoricoOtrosCostos ya permitía FINANCIERO (conserva su alcance por `clientes_aprobacion`, no ve el dropdown de perfiles globales).
+- Sin cambios en login (la cookie ya transporta `perfiles_adicionales`); el usuario marcado debe re-loguear una vez. Dep backend PRIMERO.

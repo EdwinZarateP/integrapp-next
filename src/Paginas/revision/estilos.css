@@ -1424,6 +1424,7 @@ body {
   background: #fff;
   border-right: 1px solid var(--revx-borde);
   overflow-y: auto;
+  transition: width 0.15s ease;
 }
 
 .revx-sidebar-logo {
@@ -1577,6 +1578,58 @@ body {
 @keyframes revx-deslizar {
   from { transform: translateX(-20px); opacity: 0.6; }
   to { transform: translateX(0); opacity: 1; }
+}
+
+/* ── (2026-12-05) Riel de iconos: colapso del sidebar de ESCRITRIO ──
+   Patrón SidebarModulos (/Modulos): la clase revx-app--colapsada la pone
+   la raíz del componente y estas reglas se limitan al contenedor de
+   escritorio — el drawer móvil (≤900px, siempre expandido) no se ve
+   afectado porque su sidebar vive en .revx-sidebar-movil. */
+.revx-sidebar-toggle {
+  margin-left: auto;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--revx-texto-suave);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.revx-sidebar-toggle:hover { background: #f2f6f8; color: var(--revx-texto); }
+
+/* El toggle no aplica en el drawer móvil (ahí el menú siempre va completo). */
+.revx-sidebar-movil .revx-sidebar-toggle { display: none; }
+
+.revx-app--colapsada .revx-sidebar-escritorio .revx-sidebar { width: 64px; }
+
+/* En riel solo quedan los iconos: se ocultan logo (horizontal, no cabe),
+   textos de los ítems y datos del usuario del pie. */
+.revx-app--colapsada .revx-sidebar-escritorio .revx-logo,
+.revx-app--colapsada .revx-sidebar-escritorio .revx-logo-texto,
+.revx-app--colapsada .revx-sidebar-escritorio .revx-nav-item span,
+.revx-app--colapsada .revx-sidebar-escritorio .revx-sidebar-usuario-datos {
+  display: none;
+}
+
+.revx-app--colapsada .revx-sidebar-escritorio .revx-nav-item,
+.revx-app--colapsada .revx-sidebar-escritorio .revx-sidebar-usuario {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.revx-app--colapsada .revx-sidebar-escritorio .revx-sidebar-logo {
+  justify-content: center;
+}
+
+.revx-app--colapsada .revx-sidebar-escritorio .revx-sidebar-toggle {
+  margin-left: 0;
 }
 
 /* ── Cuerpo: top bar + contenido ── */
@@ -2944,4 +2997,395 @@ body {
   .rev-panel-impersonar-texto { display: none; }
   .rev-adopcion-mini { padding: 4px 10px; }
   .rev-chip { font-size: 0.68rem; }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   (2026-12-05) Panel EN VIVO de /revision/indicadores — «Torre de Control»
+   KPIs del día + tablero de actividad (SSE) + placas más viejas. El modo
+   TV (revx-vivo--tv) oscurece y agranda para pantalla de oficina.
+   ══════════════════════════════════════════════════════════════════════ */
+
+.revx-vivo {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 18px;
+  padding: 16px;
+  border: 1px solid var(--revx-borde);
+  border-radius: 14px;
+  background: #fff;
+}
+
+/* ── Barra superior: faro + título + EN VIVO + reloj + botón TV ── */
+.revx-vivo-barra {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.revx-vivo-faro {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--revx-acento-suave, #eef4e0);
+  color: var(--revx-acento-oscuro, #6f9430);
+  font-size: 1rem;
+}
+
+.revx-vivo-titulo { font-size: 1.05rem; color: var(--revx-texto); }
+
+.revx-vivo-estado {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #15803d;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+
+.revx-vivo-estado--caido { color: #b45309; background: #fffbeb; border-color: #fde68a; }
+
+/* Punto que late mientras hay conexión. */
+.revx-vivo-punto {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: revx-vivo-late 1.6s ease-in-out infinite;
+}
+
+@keyframes revx-vivo-late {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.7); }
+}
+
+.revx-vivo-reloj {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--revx-texto);
+  letter-spacing: 0.04em;
+}
+
+.revx-vivo-btn-tv {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--revx-borde);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--revx-texto);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 7px 13px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.revx-vivo-btn-tv:hover { background: #f2f6f8; }
+
+/* ── KPIs ── */
+.revx-vivo-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.revx-vivo-kpi {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 8px 10px;
+  border: 1px solid var(--revx-borde);
+  border-radius: 12px;
+  background: #fbfcfe;
+  text-align: center;
+}
+
+.revx-vivo-kpi-icono { color: #8aa0b5; font-size: 0.85rem; }
+
+.revx-vivo-kpi-valor { font-size: 1.9rem; font-weight: 800; color: var(--revx-texto); line-height: 1.15; }
+
+/* El número «salta» cuando cambia (key={valor} fuerza el remount). */
+.revx-vivo-salto { display: inline-block; animation: revx-vivo-salto 0.5s ease; }
+
+@keyframes revx-vivo-salto {
+  0% { transform: scale(1.45); color: var(--revx-acento, #8ec045); }
+  100% { transform: scale(1); color: inherit; }
+}
+
+.revx-vivo-kpi-etiqueta { font-size: 0.72rem; color: var(--revx-texto-suave); font-weight: 600; }
+
+/* ── Columnas: tablero de actividad + más viejas ── */
+.revx-vivo-columnas {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 14px;
+}
+
+@media (max-width: 900px) {
+  .revx-vivo-columnas { grid-template-columns: 1fr; }
+}
+
+.revx-vivo-caja {
+  border: 1px solid var(--revx-borde);
+  border-radius: 12px;
+  background: #fff;
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.revx-vivo-caja-titulo {
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--revx-texto-suave);
+  margin: 0 0 8px;
+}
+
+.revx-vivo-vacio { color: var(--revx-texto-suave); font-size: 0.82rem; margin: 12px 0; }
+
+/* Tablero: cada fila entra deslizándose desde arriba; la más nueva
+   queda con borde destacado hasta que llega la siguiente. */
+.revx-vivo-feed ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+
+.revx-vivo-fila {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: #fbfcfe;
+  animation: revx-vivo-entra 0.35s ease;
+  min-width: 0;
+}
+
+@keyframes revx-vivo-entra {
+  from { transform: translateY(-10px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.revx-vivo-fila--nueva { border-color: #d9edc3; background: #f7fbee; }
+
+.revx-vivo-fila-icono { font-size: 0.95rem; flex-shrink: 0; width: 20px; text-align: center; }
+
+.revx-vivo-fila-placa {
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: var(--revx-texto);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 72px;
+}
+
+.revx-vivo-fila-texto {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.82rem;
+  color: var(--revx-texto-suave);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.revx-vivo-fila-hace {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: #9aa7b4;
+}
+
+/* Demoradas: acordeones por rango de antigüedad (+1 sem … +2 meses). */
+.revx-vivo-viejos ul { list-style: none; margin: 0; padding: 0; }
+
+.revx-vivo-rango { margin-bottom: 6px; }
+
+.revx-vivo-rango-cab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 1px solid var(--revx-borde);
+  border-radius: 10px;
+  background: #fff;
+  padding: 9px 12px;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+
+.revx-vivo-rango-cab:hover { background: #f2f6f8; }
+
+.revx-vivo-rango-etiqueta {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--revx-texto);
+}
+
+.revx-vivo-rango-conteo {
+  flex-shrink: 0;
+  min-width: 26px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 800;
+  padding: 0 8px;
+}
+
+.revx-vivo-rango-chevron { flex-shrink: 0; color: var(--revx-texto-suave); font-size: 0.8rem; }
+
+.revx-vivo-rango ul { margin-top: 4px; }
+
+.revx-vivo-vieja {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: #fbfcfe;
+  margin-bottom: 4px;
+}
+
+.revx-vivo-vieja-placa { font-weight: 800; font-size: 0.88rem; color: var(--revx-texto); }
+
+.revx-vivo-vieja-estado {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  color: var(--revx-texto-suave);
+  font-weight: 600;
+}
+
+.revx-vivo-vieja-punto { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+
+.revx-vivo-vieja-edad {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  font-size: 0.85rem;
+}
+
+.revx-vivo-vieja-usuario {
+  flex-basis: 100%;
+  font-size: 0.72rem;
+  color: var(--revx-texto-suave);
+}
+
+/* ── MODO TV: ocupa TODA la pantalla, sin scroll ──
+   La clase revx-tv-activo en <body> (la pone VistaIndicadores) oculta el
+   shell de /revision: sidebar, topbar, encabezado y pestaña MÓDULOS. El
+   panel pasa a repartir el 100vh: barra arriba, KPIs, y las dos cajas se
+   estiran (overflow hidden — en TV nadie hace scroll). */
+body.revx-tv-activo .revx-sidebar-escritorio,
+body.revx-tv-activo .revx-topbar,
+body.revx-tv-activo .revx-encabezado,
+body.revx-tv-activo .lmz-pestania { display: none !important; }
+
+body.revx-tv-activo .revx-contenido {
+  padding: 0;
+  max-width: none;
+  margin: 0;
+  gap: 0;
+}
+
+.revx-vivo--tv {
+  display: flex;
+  flex-direction: column;
+  background: #0b1526;
+  border: none;
+  border-radius: 0;
+  color: #e8eef7;
+  padding: 22px 28px;
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.revx-vivo--tv .revx-vivo-titulo { color: #fff; font-size: 1.35rem; }
+.revx-vivo--tv .revx-vivo-reloj { color: #fff; font-size: 1.7rem; }
+
+.revx-vivo--tv .revx-vivo-btn-tv { background: #14213a; border-color: #263752; color: #d6e2f2; }
+.revx-vivo--tv .revx-vivo-btn-tv:hover { background: #1b2c4c; }
+
+.revx-vivo--tv .revx-vivo-kpi {
+  background: #101d33;
+  border-color: #223350;
+}
+
+.revx-vivo--tv .revx-vivo-kpi-valor { color: #fff; font-size: 2.6rem; }
+.revx-vivo--tv .revx-vivo-kpi-etiqueta { color: #93a7c4; }
+.revx-vivo--tv .revx-vivo-kpi-icono { color: #5f7aa3; }
+
+.revx-vivo--tv .revx-vivo-caja { background: #0e1a2e; border-color: #223350; }
+.revx-vivo--tv .revx-vivo-caja-titulo { color: #93a7c4; }
+.revx-vivo--tv .revx-vivo-vacio { color: #7d92b1; }
+
+/* TV: las cajas se reparten el alto sobrante y recortan (sin scroll). */
+.revx-vivo--tv .revx-vivo-columnas { flex: 1; min-height: 0; gap: 18px; }
+.revx-vivo--tv .revx-vivo-caja { overflow: hidden; min-height: 0; }
+.revx-vivo--tv .revx-vivo-feed ul { overflow: hidden; }
+
+.revx-vivo--tv .revx-vivo-fila { background: #101d33; }
+.revx-vivo--tv .revx-vivo-fila--nueva { border-color: #3c5a35; background: #16281e; }
+.revx-vivo--tv .revx-vivo-fila-placa { color: #fff; }
+.revx-vivo--tv .revx-vivo-fila-texto { color: #a9bcd8; }
+.revx-vivo--tv .revx-vivo-fila-hace { color: #7488a8; }
+
+/* TV: acordeones de demoradas en oscuro. */
+.revx-vivo--tv .revx-vivo-rango-cab { background: #101d33; border-color: #223350; }
+.revx-vivo--tv .revx-vivo-rango-cab:hover { background: #14213a; }
+.revx-vivo--tv .revx-vivo-rango-etiqueta { color: #e8eef7; }
+.revx-vivo--tv .revx-vivo-rango-chevron { color: #7488a8; }
+
+.revx-vivo--tv .revx-vivo-vieja { background: #101d33; }
+.revx-vivo--tv .revx-vivo-vieja-placa { color: #fff; }
+.revx-vivo--tv .revx-vivo-vieja-estado { color: #a9bcd8; }
+.revx-vivo--tv .revx-vivo-vieja-usuario { color: #7488a8; }
+
+/* TV: KPIs más grandes, escalando con la altura de la pantalla. */
+.revx-vivo--tv .revx-vivo-kpis { gap: 14px; }
+.revx-vivo--tv .revx-vivo-kpi { padding: 14px 10px 12px; }
+.revx-vivo--tv .revx-vivo-kpi-valor { font-size: clamp(1.9rem, 5.2vh, 3.4rem); }
+.revx-vivo--tv .revx-vivo-kpi-etiqueta { font-size: 0.8rem; }
+
+/* TV: más filas visibles y letras grandes. */
+.revx-vivo--tv .revx-vivo-fila { padding: 11px 14px; }
+.revx-vivo--tv .revx-vivo-fila-placa { font-size: 1.05rem; }
+.revx-vivo--tv .revx-vivo-fila-texto { font-size: 0.95rem; }
+.revx-vivo--tv .revx-vivo-fila-hace { font-size: 0.85rem; }
+.revx-vivo--tv .revx-vivo-vieja-edad { font-size: 1rem; }
+
+/* En TV nadie usa el mouse: se esconde el cursor. */
+.revx-vivo--tv { cursor: none; }
+.revx-vivo--tv button { cursor: none; }
+
+/* Movimiento reducido: sin latidos ni saltos. */
+@media (prefers-reduced-motion: reduce) {
+  .revx-vivo-punto, .revx-vivo-salto, .revx-vivo-fila {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }
