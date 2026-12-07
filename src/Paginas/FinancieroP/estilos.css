@@ -72,8 +72,10 @@
 .fin-icoOk { background: #16a34a; } .fin-icoMal { background: #dc2626; }
 .fin-icoGris { background: #6b7280; } .fin-icoAzul { background: #2563eb; }
 
-/* Tabla */
-.fin-tablaWrap { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; overflow: auto; }
+/* Tabla. flex-shrink: 0 porque dentro de .fin-modalCuerpo (columna flex con
+   tope de altura) un hijo con overflow:auto tiene min-height 0 y colapsaba
+   a 0px cuando el formulario no cabía (la tabla de líneas desaparecía). */
+.fin-tablaWrap { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; overflow: auto; flex-shrink: 0; }
 .fin-tabla { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .fin-tabla th {
   text-align: left; padding: 10px 12px; background: #f9fafb; color: #6b7280;

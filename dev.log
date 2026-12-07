@@ -1,16 +1,21 @@
-
-> integrapp-next@0.1.0 dev
-> next dev
-
   ▲ Next.js 14.2.35
   - Local:        http://localhost:3000
   - Environments: .env.local
 
  ✓ Starting...
- ✓ Ready in 3s
- ○ Compiling /PanelConductores ...
- ✓ Compiled /PanelConductores in 9.8s (863 modules)
- GET /PanelConductores/ 200 in 10437ms
-   Reload env: .env.local
- ✓ Compiled in 4.6s (345 modules)
+
+   We detected TypeScript in your project and reconfigured your tsconfig.json file for you. Strict-mode is set to false by default.
+   The following suggested values were added to your tsconfig.json. These values can be changed to fit your project's needs:
+
+   	- include was updated to add '.next_dev/types/**/*.ts'
+
+ ✓ Ready in 4s
+ ○ Compiling /Financiero/Requisiciones ...
+Browserslist: caniuse-lite is outdated. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+ ✓ Compiled /Financiero/Requisiciones in 10.5s (760 modules)
+ GET /Financiero/Requisiciones/ 200 in 8913ms
+ GET /Financiero/Requisiciones/ 200 in 11302ms
+ GET /Financiero/Requisiciones/ 200 in 66ms
 [?25h

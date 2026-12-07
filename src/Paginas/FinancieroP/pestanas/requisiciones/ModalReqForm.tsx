@@ -22,10 +22,11 @@ import {
   importarLineasRequisicion, leerConfiguracion, reenviarRequisicion, subirAdjuntoFin,
 } from '@/Funciones/ApiPedidos/financiero';
 import { Campo, ModalFin, pesos, toastFin } from '../../nucleo/componentes';
+import PickerCentroCosto from './PickerCentroCosto';
 import {
   BANCOS_COLOMBIA, CEDIS_INTEGRA_ENTREGA, MAX_BYTES_COTIZACION, OTRO_LUGAR_ENTREGA,
   TIPO_DOC_CAMARA, TIPO_DOC_CERT_BANCARIA, TIPO_DOC_COTIZACION, TIPO_DOC_RUT,
-  TIPOS_CUENTA, formatearNombreBanco,
+  TIPOS_CUENTA, formatearNombreBanco, nombreCCPorSegmentos,
 } from '../../utiles/constantesReq';
 import { analizarCertBancaria, analizarRut, extraerTextoPdf } from '../../utiles/parsearPdfTercero';
 
@@ -618,14 +619,17 @@ export default function ModalReqForm({ usuario, editar, onCerrar, onListo }: Pro
 }
 
 /** Autocomplete de centro de costo contra el catálogo paginado (~49k), con
- *  estado verde (código confirmado + nombre resuelto) y rojo (sin confirmar). */
+ *  estado verde (código confirmado + nombre resuelto) y rojo (sin confirmar).
+ *  El botón 📋 abre el picker de 4 segmentos (puerto de reqAbrirSelectorCCFila). */
 export function SelectorCentroCosto({ valor, onElegir }: { valor: string; onElegir: (cc: string) => void }) {
   const [texto, setTexto] = useState(valor);
   const [sugerencias, setSugerencias] = useState<{ codigo: string; nombre: string }[] | null>(null);
   const [cargando, setCargando] = useState(false);
   const [resuelto, setResuelto] = useState<string | null>(null);
+  const [pickerAbierto, setPickerAbierto] = useState(false);
 
-  // El nombre se confirma cuando el texto ES un código exacto del catálogo
+  // El nombre se confirma cuando el texto ES un código exacto del catálogo;
+  // si no está, cae a la matriz de 4 segmentos (puerto del orden de reqCCNombre)
   useEffect(() => {
     let cancelado = false;
     const q = texto.trim();
@@ -634,11 +638,17 @@ export function SelectorCentroCosto({ valor, onElegir }: { valor: string; onEleg
       .then((r) => {
         if (cancelado) return;
         const exacto = r.items.find((c) => c.codigo.replace(/^0+/, '') === q.replace(/^0+/, ''));
-        setResuelto(exacto ? exacto.nombre : null);
+        setResuelto(exacto ? exacto.nombre : nombreCCPorSegmentos(q));
       })
-      .catch(() => { if (!cancelado) setResuelto(null); });
+      .catch(() => { if (!cancelado) setResuelto(nombreCCPorSegmentos(q)); });
     return () => { cancelado = true; };
   }, [texto]);
+
+  const elegir = (cc: string) => {
+    setTexto(cc);
+    onElegir(cc);
+    setSugerencias(null);
+  };
 
   const buscar = async (q: string) => {
     if (q.trim().length < 2) { setSugerencias(null); return; }
@@ -652,12 +662,22 @@ export function SelectorCentroCosto({ valor, onElegir }: { valor: string; onEleg
 
   return (
     <div className="fin-ccWrap">
-      <input className="fin-input" style={{
-        width: '100%',
-        ...(resuelto ? { borderWidth: 2, borderColor: '#16a34a', background: '#f0fdf4' } : {}),
-        ...(!resuelto && /^\d{6,7}$/.test(texto.trim()) ? { borderWidth: 2, borderColor: '#dc2626', background: '#fef2f2' } : {}),
-      }} value={texto} placeholder="Código o nombre…"
-        onChange={(e) => { setTexto(e.target.value); onElegir(e.target.value); void buscar(e.target.value); }} />
+      <div style={{ display: 'flex', gap: 4, alignItems: 'stretch' }}>
+        <input className="fin-input" style={{
+          width: '100%', minWidth: 0,
+          ...(resuelto ? { borderWidth: 2, borderColor: '#16a34a', background: '#f0fdf4' } : {}),
+          ...(!resuelto && /^\d{6,7}$/.test(texto.trim()) ? { borderWidth: 2, borderColor: '#dc2626', background: '#fef2f2' } : {}),
+        }} value={texto} placeholder="Código o nombre…"
+          onChange={(e) => { setTexto(e.target.value); onElegir(e.target.value); void buscar(e.target.value); }} />
+        <button type="button" title="Escoger de la lista autorizada (4 segmentos)"
+                style={{ border: '1px solid #cbd5e1', borderRadius: 8, background: '#f8fafc', cursor: 'pointer', padding: '0 8px', fontSize: 14, flexShrink: 0 }}
+                onClick={() => setPickerAbierto(true)}>📋</button>
+      </div>
+      {pickerAbierto && (
+        <PickerCentroCosto valor={texto}
+                           onElegir={elegir}
+                           onCerrar={() => setPickerAbierto(false)} />
+      )}
       {!!sugerencias?.length && (
         <ul className="fin-ccLista">
           {sugerencias.map((c) => (
