@@ -398,6 +398,22 @@ export const importarLineasRequisicion = async (archivo: File) => {
   }>('/requisiciones/importar-lineas', { method: 'POST', form });
 };
 
+/** Plantilla Excel para el cargue de líneas (fetch+blob: el window.open no
+ *  lleva Bearer y el endpoint lo exige). */
+export const descargarFormatoCargue = async (): Promise<void> => {
+  const r = await fetch(`${BASE}/requisiciones/formato-cargue`, {
+    headers: { Authorization: `Bearer ${window.localStorage.getItem(LLAVE_TOKEN_FIN) ?? ''}` },
+  });
+  if (!r.ok) throw new FinApiError(r.status, 'No se pudo descargar la plantilla de cargue.');
+  const blob = await r.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'CARGUE REQUISICION.xlsx';
+  a.click();
+  URL.revokeObjectURL(url);
+};
+
 /** Eliminación administrativa de requisición (snapshot en auditoría). */
 export const eliminarRequisicionAdmin = (id: string, motivo: string) =>
   llamada<{ mensaje: string }>(`/admin/requisiciones/${id}?motivo=${encodeURIComponent(motivo)}`, { method: 'DELETE' });

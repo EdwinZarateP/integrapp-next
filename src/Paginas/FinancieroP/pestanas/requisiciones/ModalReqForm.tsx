@@ -19,7 +19,8 @@ import { FaPlus, FaFileExcel, FaTimes, FaUpload } from 'react-icons/fa';
 import {
   ItemRequisicion, PayloadRequisicion, ProveedorCat, Requisicion, UsuarioFin,
   buscarCentrosCosto, buscarProveedores, crearRequisicion, crearTercero,
-  importarLineasRequisicion, leerConfiguracion, reenviarRequisicion, subirAdjuntoFin,
+  descargarFormatoCargue, importarLineasRequisicion, leerConfiguracion, reenviarRequisicion,
+  subirAdjuntoFin,
 } from '@/Funciones/ApiPedidos/financiero';
 import { Campo, ModalFin, pesos, toastFin } from '../../nucleo/componentes';
 import PickerCentroCosto from './PickerCentroCosto';
@@ -518,7 +519,10 @@ export default function ModalReqForm({ usuario, editar, onCerrar, onListo }: Pro
           <input type="file" hidden accept=".xlsx"
                  onChange={(e) => { void importarExcel(e.target.files?.[0]); e.currentTarget.value = ''; }} />
         </label>
-        <a className="fin-link" href="#" onClick={(e) => { e.preventDefault(); window.open(`${process.env.NEXT_PUBLIC_API_BASE_URL}/fin/requisiciones/formato-cargue`, '_blank'); }}>
+        <a className="fin-link" href="#" onClick={(e) => {
+          e.preventDefault();
+          descargarFormatoCargue().catch((err) => toastFin(err instanceof Error ? err.message : 'Error descargando la plantilla', 'mal'));
+        }}>
           Descargar plantilla
         </a>
       </div>
