@@ -4,14 +4,16 @@ import Cookies from 'js-cookie';
 import Swal from 'sweetalert2';
 import { useRouter } from 'next/navigation';
 import axios from 'axios';
-import { FaFileExport, FaFileExcel, FaTable } from 'react-icons/fa';
+import { FaFileExport, FaFileExcel, FaTable, FaTimes } from 'react-icons/fa';
 import {
   listarVehiculosCompletados,
   exportarCompletados,
   exportarCompletadosDetallado,
   asignarCausalCompletado,
   reabrirVehiculo,
-  ListarCompletadosResponse
+  trazabilidadVehiculo,
+  ListarCompletadosResponse,
+  TrazabilidadVehiculo
 } from '@/Funciones/ApiPedidos/apiPedidos';
 import { usoVehiculoSolicitado, badgeUsoVehiculo, cumpleFiltroUsoVehiculo } from '@/Funciones/usoVehiculoSolicitado';
 import { compararValorColumna } from '@/Funciones/ordenTabla';
@@ -67,6 +69,10 @@ const TablaPedidosCompletados: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [modalFiltrosAbierto, setModalFiltrosAbierto] = useState(false);
+  // (2026-12-09) Modal de trazabilidad del vehículo: se abre al hacer clic
+  // sobre el consecutivo; muestra el flujo, los comentarios de los actores y
+  // (solo ADMIN) el botón «Reabrir en Pedidos».
+  const [modalTraz, setModalTraz] = useState<{ cv: string; data: TrazabilidadVehiculo | null; cargando: boolean } | null>(null);
   const [fabAbierto, setFabAbierto] = useState(false);
   const [exportando, setExportando] = useState(false);
   const fabRef = useRef<HTMLDivElement>(null);
@@ -275,6 +281,20 @@ const TablaPedidosCompletados: React.FC = () => {
     </th>
   );
 
+  // (2026-12-09) Abrir el modal de trazabilidad del vehículo (clic en el
+  // consecutivo). Fire-and-forget con estado de carga.
+  const abrirTrazabilidad = async (cv: string) => {
+    setModalTraz({ cv, data: null, cargando: true });
+    try {
+      const data = await trazabilidadVehiculo(cv);
+      setModalTraz({ cv, data, cargando: false });
+    } catch (err: any) {
+      setModalTraz(null);
+      const detail = err?.response?.data?.detail || err?.message || 'No se pudo cargar la trazabilidad';
+      Swal.fire('Error', String(detail), 'error');
+    }
+  };
+
   const confirmarReapertura = async (consecutivo: string) => {
     const { value: destino } = await Swal.fire({
       title: 'Reabrir en Pedidos',
@@ -321,6 +341,8 @@ const TablaPedidosCompletados: React.FC = () => {
     });
     if (!resultado.value) return;
 
+    // La reapertura vive en el modal de trazabilidad: cerrarlo al reabrir.
+    setModalTraz(null);
     setData(actuales => actuales.filter(g => g.consecutivo_vehiculo !== consecutivo));
     const siguiente = await Swal.fire({
       title: 'Consecutivo reabierto',
@@ -537,12 +559,17 @@ const TablaPedidosCompletados: React.FC = () => {
                         </button>
                       </td>
                       <td>
-                        {g.consecutivo_vehiculo}
-                        {perfil === 'ADMIN' && (
-                          <button type="button" onClick={() => confirmarReapertura(g.consecutivo_vehiculo)}>
-                            Reabrir en Pedidos
-                          </button>
-                        )}
+                        {/* (2026-12-09) Consecutivo clicable: abre el modal con la
+                            trazabilidad del flujo, los comentarios y el botón
+                            «Reabrir en Pedidos» (ADMIN, dentro del modal). */}
+                        <button
+                          type="button"
+                          className="TablaPedidosCompletados-linkConsecutivo"
+                          onClick={() => abrirTrazabilidad(g.consecutivo_vehiculo)}
+                          title="Ver trazabilidad y comentarios del vehículo"
+                        >
+                          {g.consecutivo_vehiculo}
+                        </button>
                       </td>
                       <td>{(g.tipo_vehiculo || '').split('_')[0] || '—'}</td>
                       <td>{(g.tipo_vehiculo_sicetac || '').split('_')[0] || '—'}</td>
@@ -638,6 +665,166 @@ const TablaPedidosCompletados: React.FC = () => {
               </tbody>
             </table>
           </div>
+
+          {/* (2026-12-09) Modal de trazabilidad del vehículo: flujo, comentarios
+              de los actores, historial de reaperturas y botón Reabrir (ADMIN). */}
+          {modalTraz && (
+            <div className="TablaPedidosCompletados-modalTrazFondo" onClick={() => setModalTraz(null)}>
+              <div className="TablaPedidosCompletados-modalTraz" onClick={(e) => e.stopPropagation()}>
+                <div className="TablaPedidosCompletados-modalTrazCab">
+                  <h3>{modalTraz.cv}</h3>
+                  <button
+                    type="button"
+                    className="TablaPedidosCompletados-modalTrazCerrar"
+                    onClick={() => setModalTraz(null)}
+                    title="Cerrar"
+                  >
+                    <FaTimes />
+                  </button>
+                </div>
+
+                {modalTraz.cargando || !modalTraz.data ? (
+                  <p className="TablaPedidosCompletados-modalTrazCargando">Cargando trazabilidad…</p>
+                ) : (() => {
+                  const t = modalTraz.data;
+                  const v = t.vehiculo;
+                  const tr = t.trazabilidad;
+                  const usoVeh = usoVehiculoSolicitado(v.total_kilos_vehiculo, v.tipo_vehiculo_sicetac, v.tipo_vehiculo);
+                  const Campo = (etiqueta: string, valor: React.ReactNode) => (
+                    <div className="TablaPedidosCompletados-modalTrazCampo">
+                      <span className="TablaPedidosCompletados-modalTrazLabel">{etiqueta}</span>
+                      <span className="TablaPedidosCompletados-modalTrazValor">{valor ?? '—'}</span>
+                    </div>
+                  );
+                  return (
+                    <>
+                      {t.ubicacion === 'PEDIDOS' && (
+                        <p className="TablaPedidosCompletados-modalTrazAviso">
+                          ⚠️ Este consecutivo ya no está en Completados (fue reabierto a Pedidos); la información corresponde a su estado actual.
+                        </p>
+                      )}
+
+                      {/* (2026-12-09) Línea resumen de costos: UNA sola fila bien
+                          identificable — Total teórico · Total solicitado ·
+                          Sobre costo — con semáforo en el sobre costo. */}
+                      <div className="TablaPedidosCompletados-resumenCostos">
+                        <div className="TablaPedidosCompletados-resumenTile TablaPedidosCompletados-resumenTeorico">
+                          <span className="TablaPedidosCompletados-resumenLabel">Total teórico</span>
+                          <span className="TablaPedidosCompletados-resumenValor">{formatoMoneda(v.costo_teorico_vehiculo)}</span>
+                        </div>
+                        <div className="TablaPedidosCompletados-resumenSep" aria-hidden="true">vs</div>
+                        <div className="TablaPedidosCompletados-resumenTile TablaPedidosCompletados-resumenSolicitado">
+                          <span className="TablaPedidosCompletados-resumenLabel">Total solicitado</span>
+                          <span className="TablaPedidosCompletados-resumenValor">{formatoMoneda(v.total_flete_vehiculo)}</span>
+                        </div>
+                        <div className="TablaPedidosCompletados-resumenSep" aria-hidden="true">=</div>
+                        <div className={`TablaPedidosCompletados-resumenTile ${numeroSeguro(v.diferencia_flete) > 0 ? 'TablaPedidosCompletados-resumenSobrecostoPos' : numeroSeguro(v.diferencia_flete) < 0 ? 'TablaPedidosCompletados-resumenSobrecostoNeg' : 'TablaPedidosCompletados-resumenSobrecostoCero'}`}>
+                          <span className="TablaPedidosCompletados-resumenLabel">Sobre costo</span>
+                          <span className="TablaPedidosCompletados-resumenValor">
+                            {numeroSeguro(v.diferencia_flete) > 0 ? '+' : ''}{formatoMoneda(v.diferencia_flete)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="TablaPedidosCompletados-modalTrazSeccion">Vehículo</div>
+                      <div className="TablaPedidosCompletados-modalTrazGrid">
+                        {Campo('Veh sugerido', (v.tipo_vehiculo || '').split('_')[0] || '—')}
+                        {Campo('Veh solicitado', (v.tipo_vehiculo_sicetac || '').split('_')[0] || '—')}
+                        {Campo('Destino final', v.destino || '—')}
+                        {Campo('Bodega / regional', v.regional || '—')}
+                        {Campo('Cajas', v.total_cajas_vehiculo != null ? numeroSeguro(v.total_cajas_vehiculo).toLocaleString('es-CO') : '—')}
+                        {Campo('Kg reales', numeroSeguro(v.total_kilos_vehiculo).toLocaleString('es-CO', { maximumFractionDigits: 1 }))}
+                        {Campo('Kg Sicetac', numeroSeguro(v.total_kilos_vehiculo_sicetac).toLocaleString('es-CO', { maximumFractionDigits: 1 }))}
+                        {Campo('% Uso', usoVeh == null ? '—' : <span style={badgeUsoVehiculo(usoVeh)}>{Math.round(usoVeh)}%</span>)}
+                        {Campo('Causal del sobre costo', v.observaciones_ajustes || '—')}
+                        {Campo('Ahorro', v.ahorro ? formatoMoneda(v.ahorro) : '—')}
+                        {Campo('Observación del ahorro', v.observacion || '—')}
+                        {v.observacion_fusion && Campo('Observación de fusión', v.observacion_fusion)}
+                        {v.observacion_division && Campo('Observación de división', v.observacion_division)}
+                        {Campo('Estados', v.estados.join(', ') || '—')}
+                      </div>
+
+                      <div className="TablaPedidosCompletados-modalTrazSeccion">Trazabilidad del flujo</div>
+                      <div className="TablaPedidosCompletados-modalTrazGrid">
+                        {Campo('Registrado por (creación)', tr.creado_por || '—')}
+                        {Campo('Fecha creación', tr.fecha_creacion || '—')}
+                        {Campo('Solicitó ajuste (despachador)', tr.usr_solicita_ajuste || '—')}
+                        {Campo('Ajustó destino', tr.usuario_ajusta_destino || '—')}
+                        {Campo('Fecha ajuste destino', tr.fecha_ajuste_destino || '—')}
+                        {Campo('Autorizado por', tr.autorizado_por || '—')}
+                        {Campo('Fecha autorización', tr.fecha_autorizacion || '—')}
+                        {Campo('Actualizó pedido Vulcano', tr.pedido_actualizado_vulcano_por || '—')}
+                        {Campo('Fecha actualización Vulcano', tr.fecha_pedido_actualizado_vulcano || '—')}
+                      </div>
+
+                      {t.historial_reaperturas.length > 0 && (
+                        <>
+                          <div className="TablaPedidosCompletados-modalTrazSeccion">Historial de reaperturas</div>
+                          <div className="TablaPedidosCompletados-modalTrazTablaWrap">
+                            <table className="TablaPedidosCompletados-modalTrazTabla">
+                              <thead>
+                                <tr>
+                                  <th>Fecha</th><th>Reabrió</th><th>Motivo</th><th>Destino</th><th>Pedido</th><th>Autorizado anterior</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {t.historial_reaperturas.map((r, i) => (
+                                  <tr key={i}>
+                                    <td style={{ whiteSpace: 'nowrap' }}>{r.fecha || '—'}</td>
+                                    <td>{r.usuario_nombre || r.usuario || '—'}</td>
+                                    <td>{r.motivo || '—'}</td>
+                                    <td>{r.destino === 'vulcano' ? 'Cargar Vulcano' : r.destino === 'edicion' ? 'Editar y autorizar' : (r.destino || '—')}</td>
+                                    <td>{r.numero_pedido || '—'}</td>
+                                    <td>{r.autorizado_por_anterior || '—'}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </>
+                      )}
+
+                      <div className="TablaPedidosCompletados-modalTrazSeccion">Comentarios de los pedidos</div>
+                      <div className="TablaPedidosCompletados-modalTrazTablaWrap">
+                        <table className="TablaPedidosCompletados-modalTrazTabla">
+                          <thead>
+                            <tr>
+                              <th>Pedido Vulcano</th><th>Consecutivo</th><th>Destinatario</th><th>Planilla</th><th>Estado</th><th>Observaciones del pedido</th><th>Obs. del aprobador</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {t.pedidos.map((p, i) => (
+                              <tr key={i}>
+                                <td style={{ fontWeight: 600, color: '#2563eb' }}>{p.numero_pedido || '—'}</td>
+                                <td>{p.consecutivo_integrapp || '—'}</td>
+                                <td>{p.ubicacion_descargue || p.destino_real || '—'}</td>
+                                <td>{p.planilla_siscore || '—'}</td>
+                                <td>{p.estado || '—'}</td>
+                                <td>{p.observaciones || '—'}</td>
+                                <td>{p.observaciones_aprobador || '—'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {perfil === 'ADMIN' && (
+                        <div className="TablaPedidosCompletados-modalTrazPie">
+                          <button
+                            type="button"
+                            className="TablaPedidosCompletados-btnReabrir"
+                            onClick={() => confirmarReapertura(modalTraz.cv)}
+                          >
+                            ↩ Reabrir en Pedidos
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+            </div>
+          )}
 
           {/* FAB flotante de exportaciones (se cierra al hacer clic fuera) */}
           {data.length > 0 && (

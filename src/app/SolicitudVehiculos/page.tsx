@@ -52,6 +52,8 @@ interface SolicitudPendiente {
   municipios_destino_lista?: string;
   municipios_con_pedidos?: { [municipio: string]: number };
   estado: string;
+  // (2026-12-09) Cajas de FMC × tarifa vigente, congelado al guardar.
+  valor_planeado_medical?: number | null;
 }
 
 interface PlanillaResultado {
@@ -115,6 +117,10 @@ interface PlanillaResultado {
   consecutivo_base?: string;
   // Flete cobrado FMC (piezas × $20,000)
   flete_cobrado_fmc?: number;
+  // (2026-12-09) Valor planeado Medical: cajas de FRESENIUS MEDICAL CARE que
+  // lleva el vehículo × tarifa vigente (VALOR_CAJA_MEDICAL en el backend).
+  // Se congela al guardar; null = no aplica (otro cliente o histórico previo).
+  valor_planeado_medical?: number | null;
   // Registros detallados por guía (cédula, nombre, dirección, etc.) para auditoría en MongoDB
   registros_detalle?: any[];
   // Info de división en carros (es_dividida, planilla_original, carros, ...)
@@ -273,6 +279,28 @@ const parseNumeroTolerante = (v: any): number => {
   const s = String(v).replace(/[^0-9,.]/g, '').replace(/\./g, '').replace(',', '.');
   const n = parseFloat(s);
   return isNaN(n) ? 0 : n;
+};
+
+// (2026-12-09) Valor planeado Medical — cajas de FRESENIUS MEDICAL CARE que
+// lleva el vehículo. Espejo del helper del backend (_cajas_cliente_medical):
+// suma las piezas de los registros_detalle con ese cliente (en fusiones, las
+// de cada original embebido); sin detalle, las piezas de la planilla si su
+// cliente origen es FMC. Robusto a mayúsculas y tildes.
+const normClienteMedical = (s?: string): string =>
+  String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+const esClienteMedical = (s?: string): boolean => normClienteMedical(s) === 'FRESENIUS MEDICAL CARE';
+
+const cajasMedical = (r: any): number => {
+  if (r?.fusion_info?.es_fusionada) {
+    return (r.fusion_info.datos_originales || []).reduce((acc: number, o: any) => acc + cajasMedical(o), 0);
+  }
+  const detalle: any[] = r?.registros_detalle || [];
+  let total = 0;
+  detalle.forEach((reg: any) => {
+    if (esClienteMedical(reg['Cliente Origen'])) total += parseNumeroTolerante(reg['Piezas']);
+  });
+  if (total > 0) return total;
+  return esClienteMedical(r?.cliente_origen) ? parseNumeroTolerante(r?.piezas) : 0;
 };
 
 // Sub-tabla de detalle de pedidos que se despliega al expandir una planilla.
@@ -462,6 +490,7 @@ const SolicitudVehiculos: React.FC = () => {
               consecutivo: p.consecutivo,
               consecutivo_base: p.consecutivo_base,
               flete_cobrado_fmc: p.flete_cobrado_fmc || 0,
+              valor_planeado_medical: p.valor_planeado_medical ?? null,
               fecha_creacion: p.fecha_creacion,
               registros_detalle: p.registros_detalle
             };
@@ -701,6 +730,21 @@ const SolicitudVehiculos: React.FC = () => {
   const [centroDistribucion, setCentroDistribucion] = useState('');
   // Config del bloqueo por municipio restringido (viene del backend/.env)
   const [bloqueoMunicipios, setBloqueoMunicipios] = useState<{ activo: boolean; pares: Record<string, string> }>({ activo: false, pares: {} });
+  // (2026-12-09) Tarifa por caja de FMC para el valor planeado Medical. Viene
+  // del .env del backend (VALOR_CAJA_MEDICAL, default $15.395): cambiarla allá
+  // surte efecto sin re-desplegar el frontend. Solo se usa para filas NUEVAS
+  // (no guardadas); lo persistido en Mongo quedó congelado con su tarifa.
+  const [valorCajaMedical, setValorCajaMedical] = useState(15395);
+
+  // Valor planeado a MOSTRAR: el persistido manda (congelado al guardar); las
+  // filas nuevas se calculan con la tarifa actual; los históricos previos al
+  // cambio (sin campo) muestran '—' — el pasado ya quedó como quedó.
+  const valorPlaneadoMedical = (r: PlanillaResultado): number | null => {
+    if (r.valor_planeado_medical !== undefined && r.valor_planeado_medical !== null) return r.valor_planeado_medical;
+    if (r.guardado) return null;
+    const cajas = cajasMedical(r);
+    return cajas > 0 ? Math.round(cajas * valorCajaMedical) : null;
+  };
   const [loading, setLoading] = useState(false);
   const [planillasInput, setPlanillasInput] = useState('');
   const [regionalSeleccionada, setRegionalSeleccionada] = useState('');
@@ -882,6 +926,13 @@ const SolicitudVehiculos: React.FC = () => {
     fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8000'}/siscore/config-municipios-restringidos`)
       .then(r => (r.ok ? r.json() : null))
       .then(d => { if (d) setBloqueoMunicipios({ activo: !!d.activo, pares: d.pares || {} }); })
+      .catch(() => {});
+
+    // (2026-12-09) Tarifa por caja de FMC del valor planeado Medical (.env del
+    // backend). Fire-and-forget con default $15.395.
+    fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8000'}/siscore/config-valor-planeado`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d && Number(d.valor_caja_medical) > 0) setValorCajaMedical(Number(d.valor_caja_medical)); })
       .catch(() => {});
 
     // Cargar listado de rutas para el autocompletar al asignar ruta
@@ -1311,6 +1362,12 @@ const SolicitudVehiculos: React.FC = () => {
 
         // Calcular flete cobrado FMC (piezas × $20,000)
         data.flete_cobrado_fmc = (data.piezas || 0) * 20000;
+
+        // (2026-12-09) Valor planeado Medical: solo las cajas de FMC × tarifa.
+        {
+          const cajas = cajasMedical(data);
+          data.valor_planeado_medical = cajas > 0 ? Math.round(cajas * valorCajaMedical) : null;
+        }
       }
 
       const resultadosProcesados: PlanillaResultado[] = planillasBuscadas.map(planilla => {
@@ -1992,6 +2049,7 @@ const SolicitudVehiculos: React.FC = () => {
           <p><strong>Flete teórico:</strong> $${teorico.toLocaleString('es-CO')}</p>
           <p><strong>Total solicitado:</strong> $${total.toLocaleString('es-CO')}</p>
           <p><strong>Diferencia:</strong> ${diferenciaTexto}</p>
+          ${(() => { const v = valorPlaneadoMedical(resultado); return v != null ? `<p><strong>Vl. Planeado MC:</strong> $${v.toLocaleString('es-CO')}</p>` : ''; })()}
           ${resultado.causal ? `<p><strong>Causal:</strong> ${resultado.causal}</p>` : ''}
           <p style="margin-top: 0.75rem;"><strong>Observación (opcional):</strong></p>
           <textarea id="obsAprobacion" rows="3" maxlength="500"
@@ -2200,6 +2258,7 @@ const SolicitudVehiculos: React.FC = () => {
           <p><strong>Flete teórico:</strong> $${teorico.toLocaleString('es-CO')}</p>
           <p><strong>Total solicitado:</strong> $${total.toLocaleString('es-CO')}</p>
           <p><strong>Diferencia:</strong> ${diferenciaTexto}</p>
+          ${(() => { const v = valorPlaneadoMedical(resultado); return v != null ? `<p><strong>Vl. Planeado MC:</strong> $${v.toLocaleString('es-CO')}</p>` : ''; })()}
           <p style="margin-top: 8px;">La planilla vuelve a <strong>CREADO</strong> y el operativo podrá editarla. Indica qué debe corregir:</p>
         </div>
       `,
@@ -2709,6 +2768,8 @@ const SolicitudVehiculos: React.FC = () => {
             tipo_veh_sicetac: p.tipo_veh_sicetac,
             consecutivo: p.consecutivo,  // Guardar el consecutivo original
             consecutivo_base: p.consecutivo_base,  // Guardar el consecutivo base original
+            // (2026-12-09) Congelado para restaurarlo al dividir la fusión.
+            valor_planeado_medical: p.valor_planeado_medical ?? null,
             registros_detalle: p.registros_detalle ? [...p.registros_detalle] : []
           };
         });
@@ -2781,6 +2842,13 @@ const SolicitudVehiculos: React.FC = () => {
 
       // Calcular flete cobrado FMC (piezas × $20,000)
       planillasFusionada.flete_cobrado_fmc = totalPiezas * 20000;
+
+      // (2026-12-09) Valor planeado Medical de la fusión: cajas de FMC de cada
+      // original (cajasMedical recorre fusion_info.datos_originales).
+      {
+        const cajas = cajasMedical(planillasFusionada);
+        planillasFusionada.valor_planeado_medical = cajas > 0 ? Math.round(cajas * valorCajaMedical) : null;
+      }
 
       // Determinar el estado de la fusionada. El OPERATIVO trabaja en borrador CREADO
       // (igual que al crear/guardar una planilla normal); los demás perfiles se calculan
@@ -3401,6 +3469,7 @@ const SolicitudVehiculos: React.FC = () => {
                     <th>Flete solicitado</th>
                     <th>Total Solicitado</th>
                     <th>Diferencia</th>
+                    <th title="Cajas de Fresenius Medical Care que lleva el vehículo × tarifa vigente al guardarlo">Vl. Planeado MC</th>
                     <th>Cliente Origen</th>
                   </tr>
                 </thead>
@@ -3454,6 +3523,7 @@ const SolicitudVehiculos: React.FC = () => {
                             cantidad_destinos: sol.cantidad_destinos,
                             municipios_destino_lista: sol.municipios_destino_lista,
                             municipios_con_pedidos: sol.municipios_con_pedidos,
+                            valor_planeado_medical: sol.valor_planeado_medical ?? null,
                             guardado: true,
                             solicitando_id: sol._id
                           }, -1)}
@@ -3487,6 +3557,10 @@ const SolicitudVehiculos: React.FC = () => {
                       <td style={{ fontWeight: 'bold', color: '#005f56' }}>${total.toLocaleString('es-CO')}</td>
                       <td style={{ color: diferencia > 0 ? '#16a34a' : diferencia < 0 ? '#dc2626' : '#666' }}>
                         {diferencia > 0 ? `+$${diferencia.toLocaleString('es-CO')}` : diferencia < 0 ? `-$${Math.abs(diferencia).toLocaleString('es-CO')}` : '$0'}
+                      </td>
+                      {/* (2026-12-09) Valor planeado Medical (solo cliente FMC). */}
+                      <td style={{ fontWeight: 600, color: '#005f56', whiteSpace: 'nowrap' }}>
+                        {sol.valor_planeado_medical != null ? `$${sol.valor_planeado_medical.toLocaleString('es-CO')}` : '—'}
                       </td>
                       <td className="SV-truncate" title={sol.cliente_origen}>
                         {sol.cliente_origen || '-'}
@@ -3647,6 +3721,7 @@ const SolicitudVehiculos: React.FC = () => {
                         <th>Estado</th>
                         <th>Total Solicitado</th>
                         <th>Diferencia</th>
+                        <th title="Cajas de Fresenius Medical Care que lleva el vehículo × tarifa vigente al guardarlo">Vl. Planeado MC</th>
                         <th>Regional</th>
                         <th>Placa</th>
                         <th>Piezas</th>
@@ -3945,6 +4020,17 @@ const SolicitudVehiculos: React.FC = () => {
                           <td style={{ color: diferencia > 0 ? '#16a34a' : diferencia < 0 ? '#dc2626' : '#666' }}>
                             {resultado.encontrada ? (diferencia > 0 ? `+$${diferencia.toLocaleString('es-CO')}` : diferencia < 0 ? `-$${Math.abs(diferencia).toLocaleString('es-CO')}` : '$0') : '-'}
                           </td>
+                          {/* (2026-12-09) Valor planeado Medical (solo cliente FMC):
+                              persistido manda; filas nuevas se calculan; históricos
+                              sin campo muestran '—'. */}
+                          {(() => {
+                            const vMed = valorPlaneadoMedical(resultado);
+                            return (
+                              <td style={{ fontWeight: 600, color: '#005f56', whiteSpace: 'nowrap' }}>
+                                {resultado.encontrada ? (vMed != null ? `$${vMed.toLocaleString('es-CO')}` : '—') : '-'}
+                              </td>
+                            );
+                          })()}
                           <td style={{ fontWeight: 'bold' }}>{resultado.regional || '-'}</td>
                           <td style={{ fontWeight: '600' }}>{resultado.placa || 'NA'}</td>
                           <td>{resultado.encontrada ? resultado.piezas : '-'}</td>
@@ -4141,6 +4227,25 @@ const SolicitudVehiculos: React.FC = () => {
                       onWheel={(e) => e.currentTarget.blur()}
                       style={{ width: '100%', padding: '0.5rem' }}
                     />
+                  </div>
+                  {/* (2026-12-09) Valor planeado Medical: informativo, no editable
+                      (se recalcula solo al guardar según las cajas de FMC). */}
+                  <div>
+                    <label
+                      style={{ display: 'block', fontSize: '0.85rem', color: '#666', marginBottom: '0.3rem' }}
+                      title="Cajas de Fresenius Medical Care × tarifa vigente al guardarlo"
+                    >
+                      Vl. Planeado Medical
+                    </label>
+                    <div
+                      style={{ padding: '0.5rem', background: 'white', border: '1px solid #e0e0e0', borderRadius: '6px', fontWeight: 600, color: '#005f56' }}
+                      title={`Cajas de FMC × $${valorCajaMedical.toLocaleString('es-CO')} (tarifa actual)`}
+                    >
+                      {(() => {
+                        const vMed = valorPlaneadoMedical(modalDetalle.resultado);
+                        return vMed != null ? `$${vMed.toLocaleString('es-CO')}` : '—';
+                      })()}
+                    </div>
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.85rem', color: '#666', marginBottom: '0.3rem' }}>Placa</label>

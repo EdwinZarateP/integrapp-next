@@ -304,3 +304,23 @@
   .UA-horaCol { flex: 1 0 18px; min-width: 18px; }
   .UA-horaEtiqueta { font-size: 0.58rem; }
 }
+
+/* (2026-12-09) «Actividad por día» y «Usuarios únicos por día» responsive.
+   Problema: los labels «DD-MM» (nowrap) fijaban el min-content de cada columna
+   y la card del grid (min-width: auto) no podía encoger → con 30 días la card
+   medía más que el viewport y la página entera quedaba con scroll horizontal.
+   Fix: cortar la cadena min-content (min-width: 0 en card/barras/columna),
+   dejar que las columnas encojan (flex-shrink 1) y, cuando hay muchos días
+   (clase UA-barrasDenso, >14), adelgazar labels (1 de cada 3). El tope de
+   40px por columna se conserva para rangos cortos. */
+.UA-parGraficos .UP-card { min-width: 0; }
+.UA-parGraficos .UP-barras { min-width: 0; }
+.UA-parGraficos .UP-barraCol { flex: 1 1 14px; min-width: 0; max-width: 40px; }
+.UA-barrasDenso .UP-barraValor { font-size: 0.5rem; }
+.UA-barrasDenso .UP-barraFecha { font-size: 0.52rem; }
+.UA-barrasDenso .UP-barraCol:not(:nth-child(3n+1)) .UP-barraValor,
+.UA-barrasDenso .UP-barraCol:not(:nth-child(3n+1)) .UP-barraFecha { visibility: hidden; }
+@media (max-width: 768px) {
+  .UA-parGraficos .UP-barras { gap: 2px; }
+  .UA-parGraficos .UP-barraCol { gap: 2px; }
+}

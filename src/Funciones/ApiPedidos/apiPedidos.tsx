@@ -20,6 +20,75 @@ export async function reabrirVehiculo(
   return data;
 }
 
+// (2026-12-09) Trazabilidad del flujo + comentarios de un vehículo COMPLETADO
+// (modal de PedidosCompletados al hacer clic sobre el consecutivo).
+export interface TrazabilidadVehiculo {
+  consecutivo_vehiculo: string;
+  ubicacion: 'COMPLETADOS' | 'PEDIDOS';
+  vehiculo: {
+    tipo_vehiculo?: string;
+    tipo_vehiculo_sicetac?: string;
+    destino?: string;
+    regional?: string;
+    fecha_creacion?: string;
+    estados: string[];
+    total_cajas_vehiculo?: number;
+    total_kilos_vehiculo?: number;
+    total_kilos_vehiculo_sicetac?: number;
+    total_flete_solicitado?: number;
+    total_flete_vehiculo?: number;
+    costo_teorico_vehiculo?: number;
+    diferencia_flete?: number;
+    observaciones_ajustes?: string;
+    ahorro?: number;
+    observacion?: string;
+    observacion_fusion?: string | null;
+    observacion_division?: string | null;
+  };
+  trazabilidad: {
+    creado_por?: string | null;
+    fecha_creacion?: string | null;
+    usr_solicita_ajuste?: string | null;
+    usuario_ajusta_destino?: string | null;
+    fecha_ajuste_destino?: string | null;
+    autorizado_por?: string | null;
+    fecha_autorizacion?: string | null;
+    pedido_actualizado_vulcano_por?: string | null;
+    fecha_pedido_actualizado_vulcano?: string | null;
+  };
+  historial_reaperturas: {
+    fecha?: string | null;
+    usuario?: string | null;
+    usuario_nombre?: string | null;
+    motivo?: string | null;
+    destino?: string | null;
+    numero_pedido?: string | null;
+    autorizado_por_anterior?: string | null;
+  }[];
+  pedidos: {
+    numero_pedido?: string | null;
+    consecutivo_integrapp?: string | null;
+    nombre_cliente?: string | null;
+    ubicacion_descargue?: string | null;
+    destino_real?: string | null;
+    num_kilos?: number;
+    planilla_siscore?: string | null;
+    estado?: string | null;
+    observaciones?: string | null;
+    observaciones_aprobador?: string | null;
+  }[];
+}
+
+export async function trazabilidadVehiculo(
+  consecutivo_vehiculo: string,
+): Promise<TrazabilidadVehiculo> {
+  const { data } = await axios.get(
+    `${API_BASE}/pedidos/trazabilidad-vehiculo`,
+    { params: { consecutivo_vehiculo } },
+  );
+  return data;
+}
+
 // =======================
 // Interfaces / Tipos base
 // =======================

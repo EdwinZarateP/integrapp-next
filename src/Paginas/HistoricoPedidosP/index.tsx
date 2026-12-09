@@ -48,10 +48,13 @@ interface HistoricoDoc {
   causal: string;
   ahorro?: number;
   observacion?: string;
+  // (2026-12-09) Cajas de FRESENIUS MEDICAL CARE × tarifa vigente al guardarlo
+  // (VALOR_CAJA_MEDICAL en el backend). Los históricos previos no lo traen.
+  valor_planeado_medical?: number | null;
   [key: string]: any;
 }
 
-const COLS = 30;
+const COLS = 31;
 
 // Parseo tolerante a formato es-CO ("$1.234,56" -> 1234.56) y a números puros.
 const parseNumeroTolerante = (v: any): number => {
@@ -530,6 +533,7 @@ const HistoricoPedidosP: React.FC = () => {
       case 'diferencia': return p.diferencia !== undefined && p.diferencia !== null
         ? fmtVal(p.diferencia)
         : fmtVal(p.total_solicitado) - fmtVal(p.tarifa_calculada);
+      case 'vl_medical': return p.valor_planeado_medical ?? null;
       case 'regional': return p.regional || '';
       case 'placa': return p.placa || '';
       case 'piezas': return fmtVal(p.piezas);
@@ -738,6 +742,7 @@ const HistoricoPedidosP: React.FC = () => {
                   {thOrden('estado', 'Estado')}
                   {thOrden('total', 'Total Solicitado')}
                   {thOrden('diferencia', 'Diferencia')}
+                  {thOrden('vl_medical', 'Vl. Planeado MC', 'Cajas de Fresenius Medical Care que llevaba el vehículo × tarifa vigente al guardarlo')}
                   {thOrden('regional', 'Regional')}
                   {thOrden('placa', 'Placa')}
                   {thOrden('piezas', 'Piezas')}
@@ -830,6 +835,11 @@ const HistoricoPedidosP: React.FC = () => {
                         <td style={{ fontWeight: 'bold', color: '#005f56', background: '#dcfce7' }}>${totalSolicitado.toLocaleString('es-CO')}</td>
                         <td style={{ fontWeight: 'bold', color: diferenciaColor }}>
                           {diferencia > 0 ? `+$${diferencia.toLocaleString('es-CO')}` : diferencia < 0 ? `-$${Math.abs(diferencia).toLocaleString('es-CO')}` : '$0'}
+                        </td>
+                        {/* (2026-12-09) Valor planeado Medical congelado al guardar;
+                            los históricos previos al cambio muestran '—'. */}
+                        <td style={{ fontWeight: 600, color: '#005f56', whiteSpace: 'nowrap' }}>
+                          {p.valor_planeado_medical != null ? `$${fmtVal(p.valor_planeado_medical).toLocaleString('es-CO')}` : '—'}
                         </td>
                         <td style={{ fontWeight: 'bold' }}>{p.regional || '-'}</td>
                         <td style={{ fontWeight: 600 }}>{p.placa || 'NA'}</td>
@@ -969,6 +979,7 @@ const HistoricoPedidosP: React.FC = () => {
               {Campo('Tarifa base', `$${fmtVal(modalDoc.tarifa_base || modalDoc.tarifa_calculada).toLocaleString('es-CO')}`)}
               {Campo('Total solicitado', `$${fmtVal(modalDoc.total_solicitado).toLocaleString('es-CO')}`)}
               {Campo('Diferencia', `$${fmtVal(modalDoc.diferencia).toLocaleString('es-CO')}`, fmtVal(modalDoc.diferencia) > 0)}
+              {Campo('Vl. Planeado Medical', modalDoc.valor_planeado_medical != null ? `$${fmtVal(modalDoc.valor_planeado_medical).toLocaleString('es-CO')}` : '—')}
               {Campo('Descargue', fmtRecargo(modalDoc.requiere_descargue, 50000))}
               {Campo('Punto adicional', fmtRecargo(modalDoc.punto_adicional, 80000))}
               {Campo('Desvío', fmtRecargo(modalDoc.desvio, 100000))}

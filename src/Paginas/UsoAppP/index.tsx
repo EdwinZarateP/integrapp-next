@@ -563,7 +563,7 @@ export default function UsoAppP() {
               {datos.por_dia.length === 0 ? (
                 <p className="UP-vacio">Sin eventos en el rango seleccionado.</p>
               ) : (
-                <div className="UP-barras" role="img" aria-label={`Eventos por día entre ${fmtFechaLarga(desde)} y ${fmtFechaLarga(hasta)}, apilados por módulo`}>
+                <div className={`UP-barras${datos.por_dia.length > 14 ? ' UA-barrasDenso' : ''}`} role="img" aria-label={`Eventos por día entre ${fmtFechaLarga(desde)} y ${fmtFechaLarga(hasta)}, apilados por módulo`}>
                   {datos.por_dia.map(d => (
                     <div
                       key={d.fecha}
@@ -593,7 +593,7 @@ export default function UsoAppP() {
               {porDiaPerfil.length === 0 ? (
                 <p className="UP-vacio">Sin eventos en el rango seleccionado.</p>
               ) : (
-                <div className="UP-barras" role="img" aria-label="Usuarios únicos por día, apilados por perfil">
+                <div className={`UP-barras${porDiaPerfil.length > 14 ? ' UA-barrasDenso' : ''}`} role="img" aria-label="Usuarios únicos por día, apilados por perfil">
                   {porDiaPerfil.map(dd => {
                     const totalDia = totalUsuDia(dd);
                     const segs = Object.entries(dd.por_perfil || {})
