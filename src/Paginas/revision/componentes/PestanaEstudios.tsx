@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import Swal from "sweetalert2";
 import Cookies from "js-cookie";
-import { FaChevronDown, FaFilePdf, FaRedo, FaShieldAlt, FaSyncAlt, FaUpload } from "react-icons/fa";
+import { FaBolt, FaChevronDown, FaFilePdf, FaRedo, FaShieldAlt, FaSyncAlt, FaUpload } from "react-icons/fa";
 import { Vehiculo, EstudioAuto } from "../tipos";
 import TarjetaHabeasData from "./TarjetaHabeasData";
 
@@ -155,6 +155,9 @@ const PestanaEstudios: React.FC<PestanaEstudiosProps> = ({ veh }) => {
   const [progresoSubida, setProgresoSubida] = useState<{ i: number; n: number } | null>(null);
   const [reintentando, setReintentando] = useState<string | null>(null);
   const [reintentandoEstudio, setReintentandoEstudio] = useState<string | null>(null);
+  /** Resumen delta (2026-12-10): sujetos de la ficha que NO están en la
+   *  corrida vigente (nuevos) vs los heredables sin costo (heredados). */
+  const [delta, setDelta] = useState<{ nuevos: number; heredados: number } | null>(null);
   const vivoRef = useRef(true);
   const sondeandoRef = useRef(false);
   const inputDocRef = useRef<HTMLInputElement>(null);
@@ -196,12 +199,14 @@ const PestanaEstudios: React.FC<PestanaEstudiosProps> = ({ veh }) => {
       const res = await axios.get<{
         estudios: EstudioAuto[]; historico: EstudioAuto[]; documentos: DocumentoEstudio[];
         vigencia?: { desde?: string; vence?: string } | null;
+        delta?: { nuevos: number; heredados: number } | null;
       }>(`${API_BASE}/vehiculos/estudios-seguridad/${veh.placa}`);
       if (vivoRef.current) {
         setEstudios(res.data.estudios || []);
         setHistorico(res.data.historico || []);
         setDocumentos(res.data.documentos || []);
         setVigencia(res.data.vigencia ?? null);
+        setDelta(res.data.delta ?? null);
       }
       return res.data.estudios || [];
     } catch {
@@ -273,6 +278,40 @@ const PestanaEstudios: React.FC<PestanaEstudiosProps> = ({ veh }) => {
       Swal.fire({ title: 'Estudios en curso', text: 'Los resultados aparecen automáticamente en unos minutos.', icon: 'success', timer: 2500, showConfirmButton: false });
     } catch (err: any) {
       Swal.fire('No se pudieron disparar', err?.response?.data?.detail || 'Error de conexión con el servidor.', 'error');
+    }
+  };
+
+  /** (2026-12-10) CORRIDA DELTA: consulta SOLO los sujetos que cambió la
+   *  ficha (p. ej. el conductor recién reemplazado) y hereda sin costo los
+   *  estudios finalizados vigentes del resto. ~1 consulta por actor nuevo,
+   *  en vez de re-pagar toda la corrida. */
+  const dispararDelta = async () => {
+    if (!delta) return;
+    const ok = await Swal.fire({
+      title: '¿Consultar solo lo nuevo?',
+      html: `Se consulta <b>${delta.nuevos} sujeto(s)</b> de la ficha que no están en la
+             corrida vigente; los otros <b>${delta.heredados}</b> estudios finalizados se
+             heredan tal cual (sin costo, marcados ♻️).<br><br>
+             <small>Caso típico: cambió el conductor y solo falta SU estudio. Consume ~1
+             consulta por sujeto nuevo y tarda 1-3 minutos; la corrida anterior queda en
+             el historial.</small>`,
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonText: '⚡ Sí, consultar lo nuevo',
+      cancelButtonText: 'Cancelar',
+      confirmButtonColor: '#00a5b5',
+    });
+    if (!ok.isConfirmed) return;
+    try {
+      const { data } = await axios.post(
+        `${API_BASE}/vehiculos/estudios-seguridad/${veh.placa}/disparar`,
+        null,
+        { params: { usuario: Cookies.get('seguridadNombre') || undefined, delta: true } });
+      await cargar();
+      iniciarSondeo();
+      Swal.fire({ title: 'Corrida delta en curso', text: data?.message || 'El avance aparece automáticamente en unos minutos.', icon: 'success', timer: 3500, showConfirmButton: false });
+    } catch (err: any) {
+      Swal.fire('No se pudo disparar', err?.response?.data?.detail || 'Error de conexión con el servidor.', 'error');
     }
   };
 
@@ -414,6 +453,15 @@ const PestanaEstudios: React.FC<PestanaEstudiosProps> = ({ veh }) => {
             const sem = semaforoVigencia();
             return sem ? <span className={`rev-est-sem ${sem.clase}`}>{sem.texto}</span> : null;
           })()}
+          {delta && delta.nuevos > 0 && delta.heredados > 0 && (
+            <button
+              className="rev-est-btn-fuentes"
+              onClick={dispararDelta}
+              title="Consulta SOLO los sujetos que cambió la ficha; los estudios vigentes del resto se heredan sin costo"
+            >
+              <FaBolt /> Consultar solo lo nuevo ({delta.nuevos})
+            </button>
+          )}
           <button className="rev-est-btn-fuentes" onClick={disparar} title="Relanza las consultas al proveedor">
             <FaRedo /> Volver a consultar
           </button>
@@ -511,7 +559,11 @@ const PestanaEstudios: React.FC<PestanaEstudiosProps> = ({ veh }) => {
 
                 {e.estado === 'finalizado' && (
                   <div className="rev-est-resumen">
-                    {e.reutilizado_de ? (
+                    {e.reutilizado_delta ? (
+                      <span className="rev-est-reutilizado">
+                        ♻️ Heredado de la corrida anterior de esta placa (vigente, sin nueva consulta)
+                      </span>
+                    ) : e.reutilizado_de ? (
                       <span className="rev-est-reutilizado">
                         ♻️ Estudio reutilizado de la placa {e.reutilizado_de} (vigente, sin nueva consulta)
                       </span>
@@ -622,7 +674,14 @@ const PestanaEstudios: React.FC<PestanaEstudiosProps> = ({ veh }) => {
             origen: d.cargado_por || '—',
           });
         });
-        const vigentes = estudios.filter(e => e.estado === 'finalizado' && e.reporte_id);
+        // Corrida delta (2026-12-10): un estudio HEREDADO ya vive en el
+        // historial (la corrida archivada) con el mismo reporte_id → no se
+        // lista dos veces.
+        const reportesHistorico = new Set(
+          historico.map(h => h.reporte_id).filter(Boolean) as string[]);
+        const vigentes = estudios.filter(
+          e => e.estado === 'finalizado' && e.reporte_id &&
+               !(e.reutilizado_delta && reportesHistorico.has(e.reporte_id!)));
         [...historico, ...vigentes]
           .filter(e => e.reporte_id)
           .forEach(e => {

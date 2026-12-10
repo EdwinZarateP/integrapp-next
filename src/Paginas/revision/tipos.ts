@@ -108,6 +108,9 @@ export interface EstudioAuto {
   pdf_gcs?: { ruta: string; tamano?: number; archivado_en?: string };
   /** Placa de la que se copió este estudio sin gastar consulta. */
   reutilizado_de?: string;
+  /** true = corrida delta (2026-12-10): heredado de la corrida anterior de
+   *  ESTA placa sin nueva consulta (cambió otro actor de la ficha). */
+  reutilizado_delta?: boolean;
   error?: string;
   /** Respuesta CRUDA del proveedor ante un fallo (diagnóstico a posteriori). */
   error_proveedor?: string;
