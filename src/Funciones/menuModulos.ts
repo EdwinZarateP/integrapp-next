@@ -75,9 +75,10 @@ export const PERFILES_ADMIN_SEGURIDAD = ["ADMIN"];
 
 /**
  * (2026-11-25) Perfiles que ven el grupo OTROS COSTOS: mismos perfiles del
- * guard de OtrosCostosP (sin FINANCIERO ni VISUALIZADOR, que son micro-portales
- * y no pasan por /Modulos — el FINANCIERO entra por /EleccionFinanciero y el
- * VISUALIZADOR por la tarjeta de /indicadores).
+ * guard de OtrosCostosP (sin FINANCIERO ni VISUALIZADOR como PERFILES de la
+ * matriz — el FINANCIERO ve el grupo igual porque su hub está restringido a
+ * GRUPOS_FINANCIERO, que lo incluye; el VISUALIZADOR entra por la tarjeta
+ * de /indicadores).
  */
 export const PERFILES_OTROS_COSTOS = ["ADMIN", "ANALISTA", "CONTROL", "COORDINADOR", "OPERATIVO", "DESPACHADOR"];
 
@@ -520,7 +521,7 @@ const GRUPOS: GrupoModulos[] = [
  * sub-ítems mc_ y kb_ consultan PERFILES_POR_ITEM_MC/KB (no estar en el
  * mapa = todos los perfiles).
  */
-type CtxVis = { perfil: string; esPadrinoAdicional: boolean; clientes: string[] };
+type CtxVis = { perfil: string; esPadrinoAdicional: boolean; esVisualizadorAdicional: boolean; clientes: string[] };
 const VISIBILIDAD: Record<string, (c: CtxVis) => boolean> = {
   kabi: (c) => c.clientes.includes("KABI"),
   medical_care: (c) => c.clientes.includes("MEDICAL_CARE"),
@@ -530,7 +531,9 @@ const VISIBILIDAD: Record<string, (c: CtxVis) => boolean> = {
   gestion_usuarios: (c) => c.perfil === "ADMIN",
   apariencia: (c) => c.perfil === "ADMIN",
   // (11.ª tanda) Submenú IntegrApp: espejo de las tarjetas de /indicadores.
-  ind_mis: (c) => ["ADMIN", "VISUALIZADOR", "ANALISTA", "OPERATIVO"].includes(c.perfil),
+  // (2026-12-11) ind_mis también para el perfil ADICIONAL VISUALIZADOR (un
+  // FINANCIERO con la casilla ve su portal «Mis Indicadores» desde el hub).
+  ind_mis: (c) => ["ADMIN", "VISUALIZADOR", "ANALISTA", "OPERATIVO"].includes(c.perfil) || c.esVisualizadorAdicional,
   ind_uso_app: (c) => c.perfil === "ADMIN",
   ind_uso_portal: (c) => c.perfil === "ADMIN",
 };
@@ -543,10 +546,21 @@ for (const [id, perfiles] of Object.entries(PERFILES_POR_ITEM_KB)) {
 const visible = (id: string, c: CtxVis) => (VISIBILIDAD[id] ?? (() => true))(c);
 
 /**
+ * (2026-12-11) Grupos que ve el perfil FINANCIERO en el hub: su mundo es
+ * Otros Costos + Finanzas (los demás grupos no le aplican o expondrían
+ * ítems del portal Medical Care cuyos guards no fueron pensados para él).
+ * INDICADORES solo si tiene el perfil ADICIONAL VISUALIZADOR.
+ */
+const GRUPOS_FINANCIERO = ["otros_costos", "financiero"];
+
+/**
  * Construye el menú filtrado por el contexto de acceso. Los grupos sin
  * ítems visibles se omiten (p. ej. DESPACHADOR no ve EN RUTA). Los sub-ítems
  * (hijos) se filtran con la misma matriz de visibilidad; un padre sin hijos
  * visibles se conserva (siempre puede navegar a la home del portal).
+ *
+ * (2026-12-11) FINANCIERO pasa por el hub con menú RESTRINGIDO: solo sus
+ * grupos y SIN ítems directos externos (RNDC, Vulcano, TMS… no son su mundo).
  */
 export const construirMenu = (ctx: ContextoAcceso): { directos: ItemModulo[]; grupos: GrupoModulos[] } => {
   const perfil = (ctx.perfil || "").toUpperCase();
@@ -554,18 +568,26 @@ export const construirMenu = (ctx: ContextoAcceso): { directos: ItemModulo[]; gr
   // (2026-10-15) Perfil ADICIONAL PADRINO: un usuario con otro perfil
   // principal también ve el portal de Seguridad — en modo Padrino.
   const esPadrinoAdicional = !["ADMIN", "SEGURIDAD"].includes(perfil) && adicionales.includes("PADRINO");
-  const c: CtxVis = { perfil, esPadrinoAdicional, clientes: ctx.clientes };
+  const esVisualizadorAdicional = perfil !== "VISUALIZADOR" && adicionales.includes("VISUALIZADOR");
+  const c: CtxVis = { perfil, esPadrinoAdicional, esVisualizadorAdicional, clientes: ctx.clientes };
 
-  const grupos = GRUPOS.map((grupo) => ({
-    ...grupo,
-    items: grupo.items
-      .filter((item) => visible(item.id, c))
-      .map((item) =>
-        item.hijos
-          ? { ...item, hijos: item.hijos.filter((h) => visible(h.id, c)) }
-          : item,
-      ),
-  })).filter((grupo) => grupo.items.length > 0);
+  const esFinanciero = perfil === "FINANCIERO";
+  const grupos = GRUPOS
+    .filter((grupo) => {
+      if (!esFinanciero) return true;
+      if (grupo.id === "indicadores") return esVisualizadorAdicional;
+      return GRUPOS_FINANCIERO.includes(grupo.id);
+    })
+    .map((grupo) => ({
+      ...grupo,
+      items: grupo.items
+        .filter((item) => visible(item.id, c))
+        .map((item) =>
+          item.hijos
+            ? { ...item, hijos: item.hijos.filter((h) => visible(h.id, c)) }
+            : item,
+        ),
+    })).filter((grupo) => grupo.items.length > 0);
 
-  return { directos: ITEMS_DIRECTOS, grupos };
+  return { directos: esFinanciero ? [] : ITEMS_DIRECTOS, grupos };
 };

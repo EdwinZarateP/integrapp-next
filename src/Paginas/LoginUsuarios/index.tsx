@@ -25,9 +25,10 @@ const LoginUsuario: React.FC = () => {
     const token = window.localStorage.getItem('baseUsuarioAccessToken');
     if (match && clienteCookie && token) {
       const perfilCookie = document.cookie.match(/(^| )perfilPedidosCookie=([^;]+)/)?.[2] || '';
-      // FINANCIERO (2026-11-24): elige a dónde entrar — Otros Costos o el
-      // Módulo Financiero (antes caía directo en Otros Costos).
-      if (perfilCookie === 'FINANCIERO') { router.replace('/EleccionFinanciero'); return; }
+      // FINANCIERO (2026-12-11): aterriza en la Torre de Control como
+      // cualquier perfil multi-módulo — /Modulos le muestra el menú
+      // restringido a sus módulos (antes: pantalla de elección).
+      if (perfilCookie === 'FINANCIERO') { router.replace('/Modulos'); return; }
       // VISUALIZADOR es solo lectura: aterriza directo en el panel de indicadores.
       if (perfilCookie === 'VISUALIZADOR') { router.replace('/indicadores'); return; }
       // CLIENTE_ESTUDIOS es cliente externo del portal de Estudios de
@@ -83,11 +84,13 @@ const LoginUsuario: React.FC = () => {
 
       const perfilUpper = (res.usuario.perfil || "").toUpperCase();
 
-      // FINANCIERO (2026-11-24): pantalla de elección — Otros Costos o Módulo
-      // Financiero (antes aterrizaba directo en Otros Costos).
+      // FINANCIERO (2026-12-11): directo a la Torre de Control — el menú del
+      // hub ya está restringido a sus módulos (antes: pantalla de elección).
+      // La cookie MEDICAL_CARE se conserva: la necesita para navegar de
+      // Otros Costos a Estado de Vehículos (portal Medical Care).
       if (perfilUpper === 'FINANCIERO') {
         document.cookie = `clientePedidosCookie=MEDICAL_CARE; path=/; ${expires}`;
-        setTimeout(() => router.replace('/EleccionFinanciero'), 200);
+        setTimeout(() => router.replace('/Modulos'), 200);
         return;
       }
 

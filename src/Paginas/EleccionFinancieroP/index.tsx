@@ -8,6 +8,11 @@
  * (2026-11-30) Tercera tarjeta para quien tenga el perfil ADICIONAL
  * VISUALIZADOR (checkbox por-USUARIO en GestionUsuarios): portal «Mis
  * Indicadores» en solo lectura. Los demás FINANCIERO no la ven.
+ *
+ * (2026-12-11) SIN USO: el FINANCIERO aterriza en la Torre de Control
+ * (/Modulos) con el menú restringido a sus módulos, que cubre lo que esta
+ * pantalla ofrecía. Cualquiera que entre por URL se redirige al hub. Se
+ * conserva el código por si hay que reactivarla.
  */
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -32,9 +37,9 @@ export default function EleccionFinancieroP() {
         );
       } catch { /* sin info */ }
     }
-    // Si no es FINANCIERO, no tiene nada que elegir aquí.
-    const perfil = document.cookie.match(/(^| )perfilPedidosCookie=([^;]+)/)?.[2];
-    if (perfil && perfil !== 'FINANCIERO') router.replace('/Modulos');
+    // La elección vive ahora en el menú de la Torre de Control: SIEMPRE al hub
+    // (sin sesión, su guard manda al login).
+    router.replace('/Modulos');
   }, [router]);
 
   const irAOtrosCostos = () => {

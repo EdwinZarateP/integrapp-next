@@ -1002,7 +1002,9 @@ const OtrosCostosP: React.FC = () => {
   const enlacesHeader = (): EnlaceModulo[] => {
     if (perfil === 'FINANCIERO') {
       return [
-        { etiqueta: '⬅ Inicio', ruta: '/EleccionFinanciero' },
+        // (2026-12-11) El hogar del FINANCIERO es la Torre de Control (antes
+        // /EleccionFinanciero, que ahora redirige igual al hub).
+        { etiqueta: '⬅ Inicio', ruta: '/Modulos' },
         { etiqueta: 'Estado de Vehículos', ruta: '/EstadoVehiculos' },
       ];
     }

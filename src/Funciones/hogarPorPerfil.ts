@@ -7,11 +7,15 @@
  *
  * Los perfiles MULTI-MÓDULO (ADMIN, ANALISTA, COORDINADOR, CONTROL,
  * OPERATIVO, DESPACHADOR, SEGURIDAD…) tienen por hogar el hub /Modulos.
+ *
+ * (2026-12-11) FINANCIERO salió del mapa: su hogar también es el hub
+ * /Modulos, que le muestra el menú RESTRINGIDO a sus módulos (Otros Costos
+ * + Finanzas — ver construirMenu). Antes aterrizaba en /EleccionFinanciero,
+ * que quedó sin uso.
  */
 import Cookies from "js-cookie";
 
 const HOGAR_POR_PERFIL: Record<string, string> = {
-  FINANCIERO: "/EleccionFinanciero",
   VISUALIZADOR: "/indicadores",
   CLIENTE_ESTUDIOS: "/PortalSeguridad",
   CLIENTE: "/indicadores/mis-clientes",

@@ -208,12 +208,14 @@ const HistoricoOtrosCostosP: React.FC = () => {
   const paginaActual = Math.floor(skip / limit) + 1;
 
   // (2026-11-25) Chrome propio. Enlaces de «atrás» SOLO para micro-portales
-  // (sin lanzador global): FINANCIERO → su Elección; VISUALIZADOR → /indicadores
+  // (sin lanzador global): VISUALIZADOR → /indicadores
   // (11.ª tanda: el resto navega con la pestaña lateral).
+  // (2026-12-11) FINANCIERO ya no es micro-portal: su hogar es la Torre de
+  // Control (antes /EleccionFinanciero, que ahora redirige igual al hub).
   const enlacesHeader = (): EnlaceModulo[] => {
     if (perfil === 'FINANCIERO') {
       return [
-        { etiqueta: '⬅ Inicio', ruta: '/EleccionFinanciero' },
+        { etiqueta: '⬅ Inicio', ruta: '/Modulos' },
         { etiqueta: 'Estado de Vehículos', ruta: '/EstadoVehiculos' },
       ];
     }
