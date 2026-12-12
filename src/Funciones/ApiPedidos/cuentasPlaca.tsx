@@ -1,4 +1,9 @@
-import axios from 'axios';
+import { crearApiAuth } from './http';
+
+// (2026-12-11) Bearer automático + 401 → login: el router /cuentas-placa
+// (datos bancarios) exige JWT; el `usuario=` que envían estas funciones es
+// ignorado por el backend.
+const api = crearApiAuth();
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL as string;
 const BASE_URL = `${API_BASE}/cuentas-placa`;
@@ -56,12 +61,12 @@ export const listarCuentas = async (f: {
   skip?: number;
   limit?: number;
 }): Promise<{ total: number; skip: number; limit: number; items: CuentaPlaca[] }> => {
-  const res = await axios.get(`${BASE_URL}/`, { params: f });
+  const res = await api.get(`${BASE_URL}/`, { params: f });
   return res.data;
 };
 
 export const getCatalogosCuentasPlaca = async (usuario: string): Promise<CatalogosCuentasPlaca> => {
-  const res = await axios.get<CatalogosCuentasPlaca>(`${BASE_URL}/catalogos`, { params: { usuario } });
+  const res = await api.get<CatalogosCuentasPlaca>(`${BASE_URL}/catalogos`, { params: { usuario } });
   return res.data;
 };
 
@@ -70,7 +75,7 @@ export const consultarCuentaPorPlaca = async (
   placa: string,
   regional?: string,
 ): Promise<ResultadoCuentaPlaca> => {
-  const res = await axios.get<ResultadoCuentaPlaca>(`${BASE_URL}/por-placa`, {
+  const res = await api.get<ResultadoCuentaPlaca>(`${BASE_URL}/por-placa`, {
     params: { usuario, placa, regional: regional || undefined },
   });
   return res.data;
@@ -91,7 +96,7 @@ export interface CuentaPlacaPayload {
 }
 
 export const crearCuentaPlaca = async (payload: CuentaPlacaPayload): Promise<{ mensaje: string; cuenta: CuentaPlaca }> => {
-  const res = await axios.post(`${BASE_URL}/crear`, payload);
+  const res = await api.post(`${BASE_URL}/crear`, payload);
   return res.data;
 };
 
@@ -99,12 +104,12 @@ export const editarCuentaPlaca = async (
   id: string,
   payload: CuentaPlacaPayload,
 ): Promise<{ mensaje: string; cuenta: CuentaPlaca }> => {
-  const res = await axios.put(`${BASE_URL}/editar`, payload, { params: { id } });
+  const res = await api.put(`${BASE_URL}/editar`, payload, { params: { id } });
   return res.data;
 };
 
 export const eliminarCuentaPlaca = async (usuario: string, id: string): Promise<{ mensaje: string }> => {
-  const res = await axios.delete(`${BASE_URL}/eliminar`, { params: { usuario, id } });
+  const res = await api.delete(`${BASE_URL}/eliminar`, { params: { usuario, id } });
   return res.data;
 };
 
@@ -117,7 +122,7 @@ export const importarCuentasPlaca = async (
   const form = new FormData();
   form.append('regional', regional);
   form.append('archivo', archivo);
-  const res = await axios.post(`${BASE_URL}/importar-excel?usuario=${encodeURIComponent(usuario)}`, form, {
+  const res = await api.post(`${BASE_URL}/importar-excel?usuario=${encodeURIComponent(usuario)}`, form, {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
   return res.data;
@@ -135,12 +140,12 @@ const descargarBlob = (blob: Blob, nombre: string) => {
 };
 
 export const descargarPlantillaCuentasPlaca = async (): Promise<void> => {
-  const res = await axios.get(`${BASE_URL}/plantilla`, { responseType: 'blob' });
+  const res = await api.get(`${BASE_URL}/plantilla`, { responseType: 'blob' });
   descargarBlob(res.data as Blob, 'plantilla_cuentas_placa.xlsx');
 };
 
 export const exportarCuentasPlaca = async (usuario: string, regional?: string): Promise<void> => {
-  const res = await axios.get(`${BASE_URL}/exportar-excel`, {
+  const res = await api.get(`${BASE_URL}/exportar-excel`, {
     params: { usuario, regional: regional || undefined },
     responseType: 'blob',
   });

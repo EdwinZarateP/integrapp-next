@@ -1199,3 +1199,17 @@ Backend asociado en `integrappi/README.md` (2026-11-30). Un FINANCIERO (u otro p
 - **DashboardCliente**: paridad del Monitor — `ocultarMonitorSinCoincidencia(vh, perfil, esVisualizadorAdicional)` (3 call sites).
 - **HistoricoPedidosP**: única de las 3 históricos con guard — quien no está en la lista entra como `perfilEfectivo='VISUALIZADOR'` si tiene el adicional (solo lectura + export, sin acciones ADMIN/ANALISTA); sin adicional, redirect como siempre. PedidosCompletados NO tiene guard de perfil; HistoricoOtrosCostos ya permitía FINANCIERO (conserva su alcance por `clientes_aprobacion`, no ve el dropdown de perfiles globales).
 - Sin cambios en login (la cookie ya transporta `perfiles_adicionales`); el usuario marcado debe re-loguear una vez. Dep backend PRIMERO.
+
+## Actualizaciones Recientes (2026-12-11)
+
+### 🔐 Fortalecimiento de seguridad: Bearer JWT en las capas de API migradas
+
+Cambio de backend (ver `integrappi/README.md` 2026-12-11): los routers `otros-costos`, `cuentas-placa`, `indicadores-cliente`, `telemetría/resumen` y el CRUD de `baseusuarios` **exigen `Authorization: Bearer`** — el parámetro `usuario=` que el frontend enviaba ahora es ignorado por el backend (era suplantable).
+
+- **Helper central `src/Funciones/ApiPedidos/http.ts`**: `authHeaders()` (axios), `conAuth()` (fetch) y `crearApiAuth()` (instancia axios con Bearer automático + **401 → limpia token y redirige a /LoginUsuario**). El token es el `baseUsuarioAccessToken` del login (ahora con 12 h de vida).
+- **Migradas**: `usuarios.tsx` (CRUD de GestionUsuarios, 12 funciones), `otrosCostos.tsx` (33 llamadas, axios→instancia `api`), `cuentasPlaca.tsx`, `DashboardCliente` (wrapper `fetchAuth` en 8 consultas), `PanelMisClientes`, `UsoAppP`, `UsoPortalKP`.
+- **GestionUsuariosP**: al cargar, un 401/403 limpia el token vencido y pide re-login (antes se quedaba la página en blanco).
+- **OlvidoClaveBaseUsuario**: placeholder de 6 dígitos y mínimo 6 caracteres en la nueva clave, alineado con el backend (el código pasó de 4 a 6 dígitos, hasheado, 15 min, 5 intentos).
+- Los beacons de telemetría (`telemetriaApp.ts`, `telemetria.ts`) NO cambian: el endpoint `/telemetria/evento` sigue abierto (fire-and-forget, no puede enviar headers).
+
+⚠️ **Deploy backend + frontend JUNTOS (obligatorio)**: el backend nuevo rechaza sin Bearer los routers migrados. Tras el deploy, sesiones de más de 12 h piden re-login una vez.

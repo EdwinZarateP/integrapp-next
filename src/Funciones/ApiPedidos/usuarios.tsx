@@ -1,5 +1,6 @@
 import axios from "axios";
 import { BaseUsuario, LoginRespuesta } from "./tipos";
+import { authHeaders } from "./http";
 import type { PerfilMeta } from "../perfilMeta";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL as string;
@@ -20,13 +21,13 @@ export const obtenerPerfilesMeta = async (): Promise<PerfilMeta[]> => {
 
 // Obtener todos los usuarios
 export const obtenerUsuarios = async (): Promise<BaseUsuario[]> => {
-  const res = await axios.get<BaseUsuario[]>(`${BASE_URL}/`);
+  const res = await axios.get<BaseUsuario[]>(`${BASE_URL}/`, { headers: authHeaders() });
   return res.data;
 };
 
 // Obtener usuario por ID
 export const obtenerUsuarioPorId = async (id: string): Promise<BaseUsuario> => {
-  const res = await axios.get<BaseUsuario>(`${BASE_URL}/${id}`);
+  const res = await axios.get<BaseUsuario>(`${BASE_URL}/${id}`, { headers: authHeaders() });
   return res.data;
 };
 
@@ -34,7 +35,9 @@ export const obtenerUsuarioPorId = async (id: string): Promise<BaseUsuario> => {
 export const crearUsuario = async (
   usuario: BaseUsuario
 ): Promise<{ mensaje: string; usuario: BaseUsuario }> => {
-  const res = await axios.post<{ mensaje: string; usuario: BaseUsuario }>(`${BASE_URL}/`, usuario);
+  const res = await axios.post<{ mensaje: string; usuario: BaseUsuario }>(`${BASE_URL}/`, usuario, {
+    headers: authHeaders(),
+  });
   return res.data;
 };
 
@@ -43,7 +46,9 @@ export const actualizarUsuario = async (
   id: string,
   usuario: BaseUsuario
 ): Promise<{ mensaje: string; usuario: BaseUsuario }> => {
-  const res = await axios.put<{ mensaje: string; usuario: BaseUsuario }>(`${BASE_URL}/${id}`, usuario);
+  const res = await axios.put<{ mensaje: string; usuario: BaseUsuario }>(`${BASE_URL}/${id}`, usuario, {
+    headers: authHeaders(),
+  });
   return res.data;
 };
 
@@ -54,7 +59,8 @@ export const toggleActivoUsuario = async (
 ): Promise<{ mensaje: string; activo: boolean }> => {
   const res = await axios.patch<{ mensaje: string; activo: boolean }>(
     `${BASE_URL}/${id}/activo`,
-    { activo }
+    { activo },
+    { headers: authHeaders() }
   );
   return res.data;
 };
@@ -66,7 +72,8 @@ export const actualizarPerfilUsuario = async (
 ): Promise<{ mensaje: string; perfil: string }> => {
   const res = await axios.patch<{ mensaje: string; perfil: string }>(
     `${BASE_URL}/${id}/perfil`,
-    { perfil }
+    { perfil },
+    { headers: authHeaders() }
   );
   return res.data;
 };
@@ -79,7 +86,8 @@ export const actualizarPerfilesAdicionales = async (
 ): Promise<{ mensaje: string; perfiles_adicionales: string[] }> => {
   const res = await axios.patch<{ mensaje: string; perfiles_adicionales: string[] }>(
     `${BASE_URL}/${id}/perfiles-adicionales`,
-    { perfiles_adicionales }
+    { perfiles_adicionales },
+    { headers: authHeaders() }
   );
   return res.data;
 };
@@ -98,7 +106,8 @@ export const actualizarDatosUsuario = async (
 ): Promise<{ mensaje: string; usuario: BaseUsuario }> => {
   const res = await axios.patch<{ mensaje: string; usuario: BaseUsuario }>(
     `${BASE_URL}/${id}/datos`,
-    datos
+    datos,
+    { headers: authHeaders() }
   );
   return res.data;
 };
@@ -110,7 +119,8 @@ export const actualizarNotificacionesMcUsuario = async (
 ): Promise<{ mensaje: string; notificaciones_mc: string[] }> => {
   const res = await axios.patch<{ mensaje: string; notificaciones_mc: string[] }>(
     `${BASE_URL}/${id}/notificaciones_mc`,
-    { notificaciones_mc }
+    { notificaciones_mc },
+    { headers: authHeaders() }
   );
   return res.data;
 };
@@ -122,7 +132,8 @@ export const actualizarClientesUsuario = async (
 ): Promise<{ mensaje: string; clientes: string[] }> => {
   const res = await axios.patch<{ mensaje: string; clientes: string[] }>(
     `${BASE_URL}/${id}/clientes`,
-    { clientes }
+    { clientes },
+    { headers: authHeaders() }
   );
   return res.data;
 };
@@ -134,7 +145,8 @@ export const actualizarClientesAprobacion = async (
 ): Promise<{ mensaje: string; clientes_aprobacion: string[]; todos: boolean }> => {
   const res = await axios.patch<{ mensaje: string; clientes_aprobacion: string[]; todos: boolean }>(
     `${BASE_URL}/${id}/clientes-aprobacion`,
-    { clientes_aprobacion }
+    { clientes_aprobacion },
+    { headers: authHeaders() }
   );
   return res.data;
 };
@@ -148,7 +160,8 @@ export const actualizarClientesSiscore = async (
 ): Promise<{ mensaje: string; clientes_siscore: string[]; clientes: string[] }> => {
   const res = await axios.patch<{ mensaje: string; clientes_siscore: string[]; clientes: string[] }>(
     `${BASE_URL}/${id}/clientes-siscore`,
-    { clientes_siscore }
+    { clientes_siscore },
+    { headers: authHeaders() }
   );
   return res.data;
 };

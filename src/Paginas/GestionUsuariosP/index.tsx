@@ -131,6 +131,17 @@ const GestionUsuariosP: React.FC = () => {
         setUsuarios(users);
         if (prfs.length > 0) setPerfiles(prfs);
       })
+      .catch((err: any) => {
+        // (2026-12-11) El CRUD exige Bearer JWT: token ausente/expirado (el
+        // JWT vive 20 min aunque la cookie dure 14 días) o sin perfil ADMIN.
+        // Se limpia el token vencido y se pide re-login.
+        if (err?.response?.status === 401 || err?.response?.status === 403) {
+          window.localStorage.removeItem('baseUsuarioAccessToken');
+          router.replace('/LoginUsuario');
+          return;
+        }
+        setError('No se pudo cargar los usuarios. Verifica tu conexión e inténtalo de nuevo.');
+      })
       .finally(() => setCargando(false));
     // (2026-11-25) Matriz de perfiles con descripciones (best-effort: si el
     // endpoint aún no existe en el backend desplegado, se queda con el local).

@@ -62,8 +62,9 @@ const OlvidoClaveBaseUsuario = () => {
     setError("");
     setMensaje("");
 
-    if (nuevaClave.length < 4) {
-      setError("La contraseña debe tener al menos 4 caracteres.");
+    // (2026-12-11) Alineado con el backend: la nueva clave exige mínimo 6.
+    if (nuevaClave.length < 6) {
+      setError("La contraseña debe tener al menos 6 caracteres.");
       return;
     }
     if (nuevaClave !== confirmarClave) {
@@ -120,7 +121,7 @@ const OlvidoClaveBaseUsuario = () => {
               <label className="OCBU-label">Código de verificación</label>
               <input
                 type="text"
-                placeholder="Ej: 1234"
+                placeholder="Ej: 123456 (6 dígitos)"
                 value={codigo}
                 onChange={(e) => setCodigo(e.target.value)}
                 className="OCBU-input"

@@ -1,4 +1,9 @@
-import axios from 'axios';
+import { crearApiAuth } from './http';
+
+// (2026-12-11) Instancia con Bearer automático + expulsión a login en 401:
+// el backend exige JWT en TODO el router /otros-costos (el `usuario=` que
+// siguen enviando las funciones de acá es ignorado por el backend).
+const api = crearApiAuth();
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL as string;
 const BASE_URL = `${API_BASE}/otros-costos`;
@@ -154,7 +159,7 @@ export interface ListadoOtrosCostos {
 
 // ── Enums ────────────────────────────────────────────────────────────────────
 export const getTiposCosto = async (): Promise<string[]> => {
-  const res = await axios.get<string[]>(`${BASE_URL}/tipos-costo`);
+  const res = await api.get<string[]>(`${BASE_URL}/tipos-costo`);
   return res.data;
 };
 
@@ -164,17 +169,17 @@ export interface BancoCatalogo {
 }
 
 export const getBancos = async (): Promise<BancoCatalogo[]> => {
-  const res = await axios.get<BancoCatalogo[]>(`${BASE_URL}/bancos`);
+  const res = await api.get<BancoCatalogo[]>(`${BASE_URL}/bancos`);
   return res.data;
 };
 
 export const getTiposCuenta = async (): Promise<string[]> => {
-  const res = await axios.get<string[]>(`${BASE_URL}/tipos-cuenta`);
+  const res = await api.get<string[]>(`${BASE_URL}/tipos-cuenta`);
   return res.data;
 };
 
 export const getClientes = async (): Promise<string[]> => {
-  const res = await axios.get<string[]>(`${BASE_URL}/clientes`);
+  const res = await api.get<string[]>(`${BASE_URL}/clientes`);
   return res.data;
 };
 
@@ -188,31 +193,31 @@ export interface ClienteOtroCosto {
 
 // Catálogo COMPLETO: incluye los deshabilitados (apartado de GestionUsuarios).
 export const getClientesCompletos = async (): Promise<ClienteOtroCosto[]> => {
-  const res = await axios.get<ClienteOtroCosto[]>(`${BASE_URL}/clientes/completo`);
+  const res = await api.get<ClienteOtroCosto[]>(`${BASE_URL}/clientes/completo`);
   return res.data;
 };
 
 // Crea un cliente (NIT opcional; nombre único). 409 si ya existe.
 export const crearClienteOc = async (nombre: string, nit: string): Promise<ClienteOtroCosto> => {
-  const res = await axios.post<ClienteOtroCosto>(`${BASE_URL}/clientes/crear`, { nombre, nit });
+  const res = await api.post<ClienteOtroCosto>(`${BASE_URL}/clientes/crear`, { nombre, nit });
   return res.data;
 };
 
 // Habilita/deshabilita: el deshabilitado sale del dropdown sin borrarse.
 export const cambiarEstadoClienteOc = async (id: string, activo: boolean): Promise<void> => {
-  await axios.put(`${BASE_URL}/clientes/${id}/estado`, { activo });
+  await api.put(`${BASE_URL}/clientes/${id}/estado`, { activo });
 };
 
 // Proveedores del campo opcional del formulario (catálogo editable en Mongo)
 export const getProveedores = async (): Promise<string[]> => {
-  const res = await axios.get<string[]>(`${BASE_URL}/proveedores`);
+  const res = await api.get<string[]>(`${BASE_URL}/proveedores`);
   return res.data;
 };
 
 // (2026-11-04) Aforadores usados en solicitudes (catálogo auto-alimentado):
 // alimenta el autocompletar del campo «Aforador» (concepto AFORO).
 export const getAforadores = async (): Promise<string[]> => {
-  const res = await axios.get<string[]>(`${BASE_URL}/aforadores`);
+  const res = await api.get<string[]>(`${BASE_URL}/aforadores`);
   return res.data;
 };
 
@@ -220,7 +225,7 @@ export const getAforadores = async (): Promise<string[]> => {
 export const obtenerMiAlcance = async (
   usuario: string,
 ): Promise<{ perfil: string; todos: boolean; clientes: string[] }> => {
-  const res = await axios.get<{ perfil: string; todos: boolean; clientes: string[] }>(
+  const res = await api.get<{ perfil: string; todos: boolean; clientes: string[] }>(
     `${BASE_URL}/mi-alcance`,
     { params: { usuario } },
   );
@@ -232,7 +237,7 @@ export const buscarPedidos = async (
   usuario: string,
   pedido_vulcano: string,
 ): Promise<ResultadoBusquedaPedidos> => {
-  const res = await axios.post<ResultadoBusquedaPedidos>(`${BASE_URL}/buscar-pedidos`, {
+  const res = await api.post<ResultadoBusquedaPedidos>(`${BASE_URL}/buscar-pedidos`, {
     usuario,
     pedido_vulcano,
   });
@@ -246,7 +251,7 @@ export const verificarDuplicado = async (payload: {
   tipo_costo: string;
   valor: number;
 }): Promise<{ posible_duplicado: boolean; coincidencias: any[] }> => {
-  const res = await axios.post(`${BASE_URL}/verificar-duplicado`, payload);
+  const res = await api.post(`${BASE_URL}/verificar-duplicado`, payload);
   return res.data;
 };
 
@@ -264,7 +269,7 @@ export const verificarManifiesto = async (usuario: string, manifiesto: string): 
   ya_usado: boolean;
   usos: UsoManifiesto[];
 }> => {
-  const res = await axios.post(`${BASE_URL}/verificar-manifiesto`, { usuario, manifiesto });
+  const res = await api.post(`${BASE_URL}/verificar-manifiesto`, { usuario, manifiesto });
   return res.data;
 };
 
@@ -279,14 +284,14 @@ const aFormData = (payload: any, archivos: File[] = []): FormData => {
 };
 
 export const crearSolicitud = async (payload: any, archivos: File[] = []): Promise<any> => {
-  const res = await axios.post(`${BASE_URL}/crear`, aFormData(payload, archivos), {
+  const res = await api.post(`${BASE_URL}/crear`, aFormData(payload, archivos), {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
   return res.data;
 };
 
 export const editarSolicitud = async (payload: any, archivos: File[] = []): Promise<any> => {
-  const res = await axios.put(`${BASE_URL}/editar`, aFormData(payload, archivos), {
+  const res = await api.put(`${BASE_URL}/editar`, aFormData(payload, archivos), {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
   return res.data;
@@ -296,14 +301,14 @@ export const editarSolicitud = async (payload: any, archivos: File[] = []): Prom
 // `retornoDirecto` = volver directo a la etapa donde estaba la solicitud cuando
 // se devolvió (devolucion_info), sin repetir las etapas ya validadas.
 export const enviarAprobacion = async (consecutivo: string, usuario: string, observacion = '', retornoDirecto = false) => {
-  const res = await axios.post(`${BASE_URL}/enviar-aprobacion`, {
+  const res = await api.post(`${BASE_URL}/enviar-aprobacion`, {
     consecutivo, usuario, observacion, retorno_directo: retornoDirecto,
   });
   return res.data;
 };
 
 export const aprobarSolicitud = async (consecutivo: string, usuario: string, observacion = '') => {
-  const res = await axios.post(`${BASE_URL}/aprobar`, { consecutivo, usuario, observacion });
+  const res = await api.post(`${BASE_URL}/aprobar`, { consecutivo, usuario, observacion });
   return res.data;
 };
 
@@ -314,12 +319,12 @@ export const devolverSolicitud = async (
   consecutivo: string, usuario: string, observacion = '',
   devolverA: 'operativo' | 'tramite' = 'operativo',
 ) => {
-  const res = await axios.post(`${BASE_URL}/devolver`, { consecutivo, usuario, observacion, devolver_a: devolverA });
+  const res = await api.post(`${BASE_URL}/devolver`, { consecutivo, usuario, observacion, devolver_a: devolverA });
   return res.data;
 };
 
 export const rechazarSolicitud = async (consecutivo: string, usuario: string, observacion = '') => {
-  const res = await axios.post(`${BASE_URL}/rechazar`, { consecutivo, usuario, observacion });
+  const res = await api.post(`${BASE_URL}/rechazar`, { consecutivo, usuario, observacion });
   return res.data;
 };
 
@@ -329,7 +334,7 @@ export const marcarTramiteVulcano = async (
   tramite_vulcano: 'ok' | 'pendiente',
   observacion = '',
 ) => {
-  const res = await axios.post(`${BASE_URL}/marcar-tramite-vulcano`, { consecutivo, usuario, tramite_vulcano, observacion });
+  const res = await api.post(`${BASE_URL}/marcar-tramite-vulcano`, { consecutivo, usuario, tramite_vulcano, observacion });
   return res.data;
 };
 
@@ -342,12 +347,12 @@ export const registrarPago = async (payload: {
   observaciones?: string;
   valor_despues_retenciones?: number;
 }) => {
-  const res = await axios.post(`${BASE_URL}/registrar-pago`, payload);
+  const res = await api.post(`${BASE_URL}/registrar-pago`, payload);
   return res.data;
 };
 
 export const anularSolicitud = async (consecutivo: string, usuario: string, motivo = '') => {
-  const res = await axios.post(`${BASE_URL}/anular`, { consecutivo, usuario, motivo });
+  const res = await api.post(`${BASE_URL}/anular`, { consecutivo, usuario, motivo });
   return res.data;
 };
 
@@ -377,34 +382,34 @@ const aParams = (f: FiltrosListado): Record<string, string | number> => {
 };
 
 export const listarActivos = async (f: FiltrosListado): Promise<ListadoOtrosCostos> => {
-  const res = await axios.get<ListadoOtrosCostos>(`${BASE_URL}/`, { params: aParams(f) });
+  const res = await api.get<ListadoOtrosCostos>(`${BASE_URL}/`, { params: aParams(f) });
   return res.data;
 };
 
 export const listarHistorico = async (f: FiltrosListado): Promise<ListadoOtrosCostos> => {
-  const res = await axios.get<ListadoOtrosCostos>(`${BASE_URL}/historico`, { params: aParams(f) });
+  const res = await api.get<ListadoOtrosCostos>(`${BASE_URL}/historico`, { params: aParams(f) });
   return res.data;
 };
 
 export const obtenerDetalleActivo = async (consecutivo: string, usuario: string): Promise<OtroCosto> => {
-  const res = await axios.get<OtroCosto>(`${BASE_URL}/${consecutivo}`, { params: { usuario } });
+  const res = await api.get<OtroCosto>(`${BASE_URL}/${consecutivo}`, { params: { usuario } });
   return res.data;
 };
 
 export const obtenerDetalleHistorico = async (consecutivo: string, usuario: string): Promise<OtroCosto> => {
-  const res = await axios.get<OtroCosto>(`${BASE_URL}/historico/${consecutivo}`, { params: { usuario } });
+  const res = await api.get<OtroCosto>(`${BASE_URL}/historico/${consecutivo}`, { params: { usuario } });
   return res.data;
 };
 
 // ── Exportar Excel ───────────────────────────────────────────────────────────
 export const exportarExcel = async (payload: any): Promise<Blob> => {
-  const res = await axios.post(`${BASE_URL}/exportar-excel`, payload, { responseType: 'blob' });
+  const res = await api.post(`${BASE_URL}/exportar-excel`, payload, { responseType: 'blob' });
   return res.data;
 };
 
 // ── Archivo plano bancario (FINANCIERO/ADMIN) ────────────────────────────────
 export const exportarPago = async (usuario: string, consecutivos: string[]): Promise<Blob> => {
-  const res = await axios.post(`${BASE_URL}/exportar-pago`, { usuario, consecutivos }, { responseType: 'blob' });
+  const res = await api.post(`${BASE_URL}/exportar-pago`, { usuario, consecutivos }, { responseType: 'blob' });
   return res.data;
 };
 
@@ -415,7 +420,7 @@ export const listarPagables = async (usuario: string, filtros?: Partial<FiltrosL
   consecutivos: string[];
   valor_total: number;
 }> => {
-  const res = await axios.get(`${BASE_URL}/pagables`, { params: aParams({ ...filtros, usuario } as FiltrosListado) });
+  const res = await api.get(`${BASE_URL}/pagables`, { params: aParams({ ...filtros, usuario } as FiltrosListado) });
   return res.data;
 };
 
@@ -428,13 +433,13 @@ export interface ResultadoImportarPago {
 export const importarPago = async (usuario: string, archivo: File): Promise<ResultadoImportarPago> => {
   const form = new FormData();
   form.append('archivo', archivo);
-  const res = await axios.post(`${BASE_URL}/importar-pago?usuario=${encodeURIComponent(usuario)}`, form, {
+  const res = await api.post(`${BASE_URL}/importar-pago?usuario=${encodeURIComponent(usuario)}`, form, {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
   return res.data;
 };
 
 export const devolverDelHistorico = async (consecutivo: string, usuario: string, motivo: string) => {
-  const res = await axios.post(`${BASE_URL}/devolver-del-historico`, { consecutivo, usuario, motivo });
+  const res = await api.post(`${BASE_URL}/devolver-del-historico`, { consecutivo, usuario, motivo });
   return res.data;
 };

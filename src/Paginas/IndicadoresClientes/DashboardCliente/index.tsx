@@ -9,6 +9,7 @@ import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { FaUserCircle, FaChevronDown, FaSignOutAlt, FaChartBar, FaUpload } from 'react-icons/fa';
 import { LOGO_INTEGRA } from '@/Funciones/logoIntegra';
+import { conAuth } from '@/Funciones/ApiPedidos/http';
 import { obtenerCliente } from '../clientes';
 import '@/Componentes/IndicadoresChrome/estilos.css';
 // (2026-11-10) Camión Lottie de marca para la espera de la consulta de guía.
@@ -20,6 +21,11 @@ import './estilos.css';
 // Perfiles que pueden cargar el Excel de citas (plan B del OT). Espejo de
 // PERFILES_CARGA_CITAS del backend (indicadores_cliente.py).
 const PERFILES_CARGA_CITAS = ['ADMIN', 'ANALISTA', 'COORDINADOR', 'CONTROL'];
+
+// (2026-12-11) El backend exige Bearer JWT en TODO /indicadores-cliente: el
+// wrapper inyecta el token del login en cada consulta del dashboard.
+const fetchAuth = (url: string, init?: RequestInit): Promise<Response> =>
+  fetch(url, { ...init, headers: conAuth(init?.headers) });
 
 /** Skeleton de un gráfico: título + subtítulo + barras shimmer con alturas
  *  variadas que anticipan el contenido. `bajo` para el gráfico OT (320px). */
@@ -515,7 +521,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
         const u = document.cookie.match(/(^| )usuarioPedidosCookie=([^;]+)/)?.[2];
         if (u) params.set('usuario', u);
       }
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/${clienteId}/consulta-guia?${params.toString()}`);
+      const res = await fetchAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/${clienteId}/consulta-guia?${params.toString()}`);
       const j = await res.json().catch(() => null);
       if (!res.ok || !j?.success) throw new Error(j?.detail || 'No se pudo consultar la guía en este momento');
       setResultadoGuiaOp(j.data);
@@ -601,7 +607,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
         const u = document.cookie.match(/(^| )usuarioPedidosCookie=([^;]+)/)?.[2];
         if (u) params.set('usuario', u);
       }
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/${clienteId}/pendientes?${params.toString()}`);
+      const res = await fetchAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/${clienteId}/pendientes?${params.toString()}`);
       const j: PendientesResponse = await res.json().catch(() => null);
       if (!res.ok || !j?.success || !j.data) throw new Error(j?.detail || 'No se pudieron cargar las guías en curso');
       setPendientesOp({
@@ -921,7 +927,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
     setCargando(true);
     setError(null);
     try {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/${clienteId}/cajas?${construirParams().toString()}`);
+      const response = await fetchAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/${clienteId}/cajas?${construirParams().toString()}`);
       if (!response.ok) throw new Error('Error al obtener datos');
       const data: ApiResponse = await response.json();
       if (data.success && data.data) {
@@ -951,7 +957,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
       // ciudad/destinatario) — así el portal entero sigue al día del zoom.
       const paramsGuias = construirParamsGuias();
       if (diaOT) paramsGuias.set('dia', diaOT);
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/${clienteId}/guias?${paramsGuias.toString()}`);
+      const response = await fetchAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/${clienteId}/guias?${paramsGuias.toString()}`);
       if (!response.ok) throw new Error('Error al obtener el informe de guías');
       const data: InformeGuiasResponse = await response.json();
       if (data.success && data.data) {
@@ -979,7 +985,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   const obtenerFilasGuias = async (extra: URLSearchParams): Promise<{ filas: FilaGuia[]; paginacion: PaginacionGuias }> => {
     const params = construirParamsGuias();
     extra.forEach((v, k) => params.set(k, v));
-    const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/${clienteId}/guias/filas?${params.toString()}`);
+    const response = await fetchAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/${clienteId}/guias/filas?${params.toString()}`);
     if (!response.ok) throw new Error('Error al obtener las guías');
     const data: FilasGuiasResponse = await response.json();
     if (!data.success || !data.data) throw new Error(data.error || 'Error desconocido');
@@ -1032,7 +1038,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
       const params = construirParams();
       const q = traza !== undefined ? traza : trazaUsoActiva;
       if (q) params.set('q', q);
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/${clienteId}/uso-vehiculos?${params.toString()}`);
+      const response = await fetchAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/${clienteId}/uso-vehiculos?${params.toString()}`);
       if (!response.ok) throw new Error('Error al obtener el uso de vehículos');
       const data: UsoVehiculosResponse = await response.json();
       if (data.success && data.data) {
@@ -1104,7 +1110,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
           const u = document.cookie.match(/(^| )usuarioPedidosCookie=([^;]+)/)?.[2];
           if (u) params.set('usuario', u);
         }
-        const res = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/${clienteId}/destinatarios?${params.toString()}`);
+        const res = await fetchAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/${clienteId}/destinatarios?${params.toString()}`);
         const j = await res.json().catch(() => null);
         if (vigente) setOpcionesDest(j?.data?.destinatarios || []);
       } catch {

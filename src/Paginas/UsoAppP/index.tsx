@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FaFileExcel, FaSearch, FaUsers, FaCalendarDay, FaMousePointer, FaBolt, FaClock } from 'react-icons/fa';
 import HeaderModulo from '@/Componentes/HeaderModulo';
+import { conAuth } from '@/Funciones/ApiPedidos/http';
 import '../UsoPortalKP/estilos.css';
 import './estilos.css';
 
@@ -182,7 +183,8 @@ export default function UsoAppP() {
         const params = new URLSearchParams({ usuario, desde, hasta });
         if (mod) params.set('modulo', mod);
         if (foco) params.set('usuario_filtro', foco.usuario);
-        const r = await fetch(`${API}/telemetria/resumen?${params.toString()}`);
+        // (2026-12-11) /telemetria/resumen exige Bearer JWT (solo ADMIN).
+        const r = await fetch(`${API}/telemetria/resumen?${params.toString()}`, { headers: conAuth() });
         const j = await r.json();
         if (!r.ok || !j?.success) throw new Error(j?.detail || 'Error al consultar la telemetría');
         setDatos(j.data);

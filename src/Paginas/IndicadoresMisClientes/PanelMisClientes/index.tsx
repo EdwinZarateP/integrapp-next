@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { FaUserCircle, FaChevronDown, FaSignOutAlt, FaBuilding, FaLock } from 'react-icons/fa';
 import { LOGO_INTEGRA } from '@/Funciones/logoIntegra';
+import { conAuth } from '@/Funciones/ApiPedidos/http';
 // Mismo registro de logos del panel interno (/indicadores/clientes): si el
 // cliente tiene dashboard publicado, su tarjeta usa SU logo; si no, icono.
 import { obtenerCliente } from '@/Paginas/IndicadoresClientes/clientes';
@@ -68,7 +69,8 @@ const PanelMisClientes: React.FC = () => {
     }
     setDatosUsuario({ usuario: usuarioMatch[2], perfil, regional: regionalMatch?.[2] });
 
-    fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/mis-indicadores?usuario=${encodeURIComponent(usuarioMatch[2])}`)
+    // (2026-12-11) El backend exige Bearer JWT en /indicadores-cliente.
+    fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/mis-indicadores?usuario=${encodeURIComponent(usuarioMatch[2])}`, { headers: conAuth() })
       .then(r => {
         if (!r.ok) throw new Error(`Error ${r.status}`);
         return r.json() as Promise<MisIndicadoresResponse>;

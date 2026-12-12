@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { FaFileExcel, FaSearch, FaUsers, FaCalendarDay, FaMousePointer, FaBolt } from 'react-icons/fa';
 import HeaderModulo from '@/Componentes/HeaderModulo';
+import { conAuth } from '@/Funciones/ApiPedidos/http';
 import './estilos.css';
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || '';
@@ -138,7 +139,8 @@ export default function UsoPortalKP() {
         // todos los módulos) que comparte la colección eventos_portal con
         // cliente_id null. Un backend viejo ignora el parámetro — inofensivo.
         params.set('solo_portales', 'true');
-        const r = await fetch(`${API}/telemetria/resumen?${params.toString()}`);
+        // (2026-12-11) /telemetria/resumen exige Bearer JWT (solo ADMIN).
+        const r = await fetch(`${API}/telemetria/resumen?${params.toString()}`, { headers: conAuth() });
         const j = await r.json();
         if (!r.ok || !j?.success) throw new Error(j?.detail || 'Error al consultar la telemetría');
         setDatos(j.data);
