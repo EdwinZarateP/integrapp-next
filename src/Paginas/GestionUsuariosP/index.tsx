@@ -575,7 +575,9 @@ const GestionUsuariosP: React.FC = () => {
         usuario: correoLimpio.toUpperCase(),
         correo: correoLimpio.toUpperCase(),
         nombre: form.nombre.toUpperCase().trim(),
-        clave: form.perfil === 'CLIENTE_FMC' ? 'SIN_ACCESO' : form.clave,
+        // (2026-12-14) CLIENTE_FMC ya entra a la app (portal de pacientes
+        // FMC): exige clave real como cualquier perfil.
+        clave: form.clave,
         // CLIENTE_FMC/CLIENTE_ESTUDIOS no usan portales ni asignación.
         clientes_siscore: form.perfil === 'CLIENTE_FMC' || form.perfil === 'CLIENTE_ESTUDIOS' ? [] : (form.clientes_siscore || []),
         clientes: [],
@@ -988,13 +990,13 @@ const GestionUsuariosP: React.FC = () => {
                     </label>
                   )}
                 </div>
-                {form.perfil !== 'CLIENTE_FMC' && (
+                {/* (2026-12-14) CLIENTE_FMC también exige clave: ya entra a la
+                    app (portal de pacientes FMC). */}
                 <div className="GU-formGrupo">
                   <label className="GU-formLabel">Contraseña *</label>
                   <input className="GU-formInput" type="text" placeholder="Contraseña inicial" required
                     value={form.clave} onChange={e => setForm(f => ({ ...f, clave: e.target.value }))} />
                 </div>
-                )}
                 <div className="GU-formGrupo">
                   <label className="GU-formLabel">Regional *</label>
                   <select className="GU-formInput" required

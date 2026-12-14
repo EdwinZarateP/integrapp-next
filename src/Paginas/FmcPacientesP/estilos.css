@@ -1,0 +1,307 @@
+/* src/Paginas/FmcPacientesP/estilos.css — módulo FMC Pacientes y Entregas
+   (2026-12-14). Tema claro del sistema de diseño Integra (patrón OC-/HP-). */
+
+.FP-app {
+  min-height: 100vh;
+  background: #f4f6f8;
+  font-family: 'Nunito Sans', sans-serif;
+  color: #1f2937;
+}
+
+.FP-main {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 20px 24px 48px;
+}
+
+/* ── Barra de filtros y acciones ── */
+.FP-barra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 14px 16px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+.FP-filtros, .FP-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.FP-input {
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 14px;
+  background: #fff;
+}
+.FP-input--q { min-width: 260px; }
+.FP-input--nota { min-width: 220px; }
+
+.FP-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #4b5563;
+  cursor: pointer;
+}
+
+.FP-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #d1d5db;
+  background: #fff;
+  color: #1f2937;
+  border-radius: 8px;
+  padding: 8px 13px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.FP-btn:hover { background: #f3f4f6; }
+.FP-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.FP-btn--primario {
+  background: #005f56;
+  border-color: #005f56;
+  color: #fff;
+}
+.FP-btn--primario:hover { background: #004a43; }
+
+.FP-hint {
+  display: block;
+  margin: 10px 2px;
+  font-size: 12.5px;
+  color: #6b7280;
+}
+
+/* ── Tabla ── */
+.FP-tablaWrap {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  overflow: auto;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+.FP-tabla {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  min-width: 1150px;
+}
+.FP-tabla--prog { min-width: 0; }
+
+.FP-tabla thead th {
+  position: sticky;
+  top: 0;
+  background: #f9fafb;
+  color: #374151;
+  text-align: left;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 10px 12px;
+  border-bottom: 2px solid #e5e7eb;
+  white-space: nowrap;
+}
+
+.FP-tabla tbody td {
+  padding: 9px 12px;
+  border-bottom: 1px solid #f1f3f5;
+  vertical-align: top;
+}
+
+.FP-tabla tbody tr:hover { background: #f8faf9; }
+
+.FP-fila--eliminada td { color: #9ca3af; background: #fafafa; text-decoration: line-through; text-decoration-thickness: 1px; }
+.FP-fila--eliminada td.FP-tdAcciones { text-decoration: none; }
+
+.FP-tdNombre { font-weight: 700; white-space: nowrap; }
+.FP-tdCedula { font-family: 'Consolas', monospace; white-space: nowrap; }
+.FP-tdDireccion { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.FP-tdCambio { font-size: 12px; white-space: nowrap; }
+.FP-tdProx { max-width: 210px; }
+.FP-tdFecha { white-space: nowrap; font-weight: 600; }
+.FP-tdNota, .FP-tdDetalle { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.FP-suave { color: #9ca3af; font-size: 12px; font-weight: 400; }
+
+/* Chips de fechas / estados */
+.FP-chip {
+  display: inline-block;
+  margin: 1px 3px 1px 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #e8f5e9;
+  color: #1b5e20;
+  white-space: nowrap;
+}
+.FP-chip--primera { background: #005f56; color: #fff; }
+.FP-chip--prog { background: #e8f5e9; color: #1b5e20; }
+.FP-chip--reprog { background: #fff7e0; color: #92600a; }
+.FP-chip--entregada { background: #e3f2fd; color: #14568f; }
+.FP-chip--cancelada { background: #fdecea; color: #a02922; }
+.FP-chip--acc-creacion { background: #e8f5e9; color: #1b5e20; }
+.FP-chip--acc-edicion { background: #e3f2fd; color: #14568f; }
+.FP-chip--acc-eliminacion { background: #fdecea; color: #a02922; }
+.FP-chip--acc-carga_masiva { background: #ede9fe; color: #5b21b6; }
+
+/* Botones de ícono por fila */
+.FP-tdAcciones { white-space: nowrap; text-align: right; }
+.FP-iconBtn {
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  border-radius: 7px;
+  padding: 5px 8px;
+  margin-left: 4px;
+  cursor: pointer;
+  color: #4b5563;
+  font-size: 13px;
+}
+.FP-iconBtn:hover { background: #f3f4f6; }
+.FP-iconBtn--edit { color: #14568f; }
+.FP-iconBtn--del { color: #a02922; }
+.FP-iconBtn--ok { color: #1b5e20; }
+
+.FP-cargando, .FP-vacio {
+  padding: 40px;
+  text-align: center;
+  color: #6b7280;
+}
+.FP-vacio { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.FP-vacio b { color: #374151; }
+
+/* ── Paginación ── */
+.FP-paginacion {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 16px;
+  font-size: 13.5px;
+  color: #4b5563;
+}
+
+/* ── Modales ── */
+.FP-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 40px 16px;
+  overflow-y: auto;
+  z-index: 9999;
+}
+
+.FP-modal {
+  background: #fff;
+  border-radius: 12px;
+  padding: 22px 24px;
+  width: min(760px, 100%);
+  box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
+}
+.FP-modal h3 { margin: 0 0 4px; font-size: 18px; }
+.FP-modal h4 { margin: 18px 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.03em; color: #374151; }
+.FP-modal--prog { width: min(680px, 100%); }
+.FP-modal--aud { width: min(1000px, 100%); }
+
+.FP-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.FP-campo label {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #4b5563;
+  margin-bottom: 4px;
+}
+.FP-campo input {
+  width: 100%;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 14px;
+  box-sizing: border-box;
+}
+.FP-campo input:disabled { background: #f3f4f6; color: #6b7280; }
+
+.FP-modalHint {
+  margin: 14px 0 0;
+  font-size: 12.5px;
+  color: #6b7280;
+}
+
+.FP-modalPie {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.FP-formFecha {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+  padding: 12px;
+  background: #f9fafb;
+  border-radius: 8px;
+}
+
+.FP-select {
+  border: 1px solid #d1d5db;
+  border-radius: 7px;
+  padding: 4px 6px;
+  font-size: 12.5px;
+}
+
+.FP-historial { margin-top: 16px; }
+.FP-historial summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 13.5px;
+  color: #005f56;
+  margin-bottom: 8px;
+}
+
+.FP-tablaWrap--aud { margin-top: 12px; max-height: 55vh; }
+.FP-tablaWrap--aud .FP-tabla { min-width: 780px; }
+
+.FP-swalResumen { font-size: 15px; }
+.FP-swalErrores {
+  margin-top: 12px;
+  text-align: left;
+  font-size: 12.5px;
+  color: #a02922;
+  max-height: 180px;
+  overflow-y: auto;
+  background: #fef2f2;
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+
+/* Móvil */
+@media (max-width: 768px) {
+  .FP-main { padding: 14px 10px 40px; }
+  .FP-barra { flex-direction: column; align-items: stretch; }
+  .FP-input--q { min-width: 0; flex: 1; }
+  .FP-filtros, .FP-acciones { width: 100%; }
+  .FP-tabla { min-width: 900px; }
+}

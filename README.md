@@ -1213,3 +1213,20 @@ Cambio de backend (ver `integrappi/README.md` 2026-12-11): los routers `otros-co
 - Los beacons de telemetría (`telemetriaApp.ts`, `telemetria.ts`) NO cambian: el endpoint `/telemetria/evento` sigue abierto (fire-and-forget, no puede enviar headers).
 
 ⚠️ **Deploy backend + frontend JUNTOS (obligatorio)**: el backend nuevo rechaza sin Bearer los routers migrados. Tras el deploy, sesiones de más de 12 h piden re-login una vez.
+
+## Actualizaciones Recientes (2026-12-14)
+
+### Nuevo módulo: FMC Pacientes y Entregas (`/FmcPacientes` interno + `/PortalFmc` cliente)
+
+Cambio de backend asociado en `integrappi/README.md` (2026-12-14 — schema `fmc` de PostgreSQL): tabla de pacientes de Fresenius Medical Care (cédula llave) con **programación de próximas fechas de entrega** (~3 meses + historial) y trazabilidad completa. No reusa el mundo Mongo del cruce V3.
+
+- **UNA página, dos modos** (patrón DashboardCliente): `Paginas/FmcPacientesP` con prop `modoExterno`. Wrappers `app/FmcPacientes/page.tsx` (equipo Integra) y `app/PortalFmc/page.tsx` (cliente FMC).
+  - **Interno**: tabla (búsqueda por cédula/nombre + filtros CEDI/ruta + «ver eliminados»), CRUD de pacientes, modal **Programación** por paciente (agregar fecha, mover — deja estado REPROGRAMADA y audita antes→después —, cambiar estado, eliminar; historial colapsado), importar pacientes/programación por Excel con resumen, plantillas y export (incluye «Próxima entrega 1/2/3»), y **visor de Auditoría** (eventos con diffs, quién y origen INTEGRA/CLIENTE).
+  - **Externo (`modoExterno`)**: misma tabla con búsqueda/exportar y CRUD de pacientes (permitido por requisito); programación en SOLO lectura; sin auditoría.
+- **Login**: rama `CLIENTE_FMC` → `/PortalFmc` (micro-portal, sin cookies de portal) en el redirect post-login y en el useEffect de restauración de `LoginUsuarios`.
+- **Menú**: hijo `mc_fmcpacientes` «Pacientes FMC y Entregas» bajo Otros Clientes (`menuModulos.ts`, visible ADMIN/ANALISTA/OPERATIVO/CONTROL/COORDINADOR).
+- **`perfilMeta.ts`**: CLIENTE_FMC sin `sin_acceso` (grupo CLIENTES); `GestionUsuariosP` le exige clave real (fuera el override `SIN_ACCESO` y el campo oculto).
+- **API**: `Funciones/ApiPedidos/apiFmc.ts` con `crearApiAuth()` (Bearer + 401→login); plantillas/export descargan con `fetch` + Bearer (`descargarConAuth`).
+- Guard por cookie de perfil (interno ∈ PERFILES_INTERNOS, externo == CLIENTE_FMC; si no → `/LoginUsuario`). Telemetría: acciones `fmc_*`.
+- **Deploy backend PRIMERO** (router `/fmc/pacientes` nuevo; el front nuevo contra backend viejo da 404).
+

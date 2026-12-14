@@ -37,6 +37,9 @@ const LoginUsuario: React.FC = () => {
       // CLIENTE (2026-10-29) es cliente externo de indicadores: solo ve su
       // portal «Mis Indicadores» con los clientes que tiene asignados.
       if (perfilCookie === 'CLIENTE') { router.replace('/indicadores/mis-clientes'); return; }
+      // CLIENTE_FMC (2026-12-14): cliente Fresenius Medical Care → directo a
+      // su portal de pacientes y programación de entregas.
+      if (perfilCookie === 'CLIENTE_FMC') { router.replace('/PortalFmc'); return; }
       // PADRINO (2026-10-15): su único módulo es Seguridad — vuelve directo a
       // /revision, sin pasar por la pantalla de módulos.
       if (perfilCookie === 'PADRINO') { router.replace('/revision'); return; }
@@ -134,6 +137,14 @@ const LoginUsuario: React.FC = () => {
         // que se vea antes de navegar).
         confetti({ particleCount: 200, spread: 100, origin: { y: 0.6 } });
         setTimeout(() => router.replace(ruta), 800);
+        return;
+      }
+
+      // CLIENTE_FMC (2026-12-14): cliente Fresenius Medical Care → micro-portal
+      // de pacientes (tabla editable + programación de entregas en consulta).
+      // Sin cookies de portal clásico: su única pantalla es /PortalFmc.
+      if (perfilUpper === 'CLIENTE_FMC') {
+        setTimeout(() => router.replace('/PortalFmc'), 200);
         return;
       }
 

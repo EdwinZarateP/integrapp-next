@@ -56,6 +56,7 @@ import {
   FaCog,
   FaMagic,
   FaBuilding,
+  FaHeartbeat,
 } from "react-icons/fa";
 
 // ── Perfiles con acceso a cada portal (mismos sets que usaba el login) ──
@@ -100,6 +101,10 @@ export const PERFILES_POR_ITEM_MC: Record<string, readonly string[]> = {
   mc_estadovehiculos: ["ADMIN", "OPERATIVO", "CONTROL", "COORDINADOR", "FINANCIERO"],
   mc_novedadesot: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
   mc_citasentrega: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
+  // (2026-12-14) Pacientes FMC: tabla de pacientes + programación de entregas
+  // (PostgreSQL). El CLIENTE_FMC no pasa por /Modulos (micro-portal /PortalFmc);
+  // esta entrada es para el equipo Integra.
+  mc_fmcpacientes: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
 };
 
 /** Sub-ítems de Kabi restringidos (el resto los ve cualquiera). */
@@ -344,6 +349,7 @@ const GRUPOS: GrupoModulos[] = [
         portal: "MEDICAL_CARE",
         hijos: [
           { id: "mc_pacientes", etiqueta: "Pacientes", icono: FaHome, destino: "/GestionPacientes", portal: "MEDICAL_CARE" },
+          { id: "mc_fmcpacientes", etiqueta: "Pacientes FMC y Entregas", icono: FaHeartbeat, destino: "/FmcPacientes", portal: "MEDICAL_CARE" },
           { id: "mc_pedidosv3", etiqueta: "Pedidos V3", icono: FaBoxOpen, destino: "/GestionPedidosV3", portal: "MEDICAL_CARE" },
           { id: "mc_cruce", etiqueta: "Cruce Pacientes ↔ V3", icono: FaRoute, destino: "/CrucePacientesV3", portal: "MEDICAL_CARE" },
           { id: "mc_solicitud", etiqueta: "Solicitud de Vehículos", icono: FaTruck, destino: "/SolicitudVehiculos", portal: "MEDICAL_CARE" },
