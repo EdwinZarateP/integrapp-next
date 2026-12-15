@@ -293,6 +293,14 @@ const aseguradorasSoat = [
   "Sura", "Bolívar", "Solidaria", "Equidad", "Mapfre", "Axa Colpatria", "Allianz",
   "HDI Seguros", "General de Seguros", "Previsora", "Liberty", "Estado (Fasecolda)",
 ];
+/* Catálogo de empresas satelitales (2026-12-15): los proveedores reales con
+   más flota según la base. El campo es select con «Otra» de texto libre
+   (SelectConOtra) para frenar los typos de SATRACK (424 corregidos en dos
+   tandas). Un valor histórico fuera del catálogo se muestra solo en modo
+   «Otra» — no se pierde. */
+const empresasSatelitales = [
+  "SATRACK", "SIMÓN MOVILIDAD", "DETEKTOR", "GEOTAB",
+];
 
 /* Acento visual por figura: cada bloque del formulario se identifica por color
    (conductor=azul, propietario=ámbar, tenedor=violeta, vehículo=verde). */
@@ -2457,7 +2465,9 @@ const Datos: React.FC<DatosProps> = ({ placa, idUsuario, editarAprobado, imperso
           },
           habilitadaSoloSi: { campo: 'vehRepotenciado', valor: 'Sí' },
         },
-        { label: 'Empresa Satelital', name: 'vehEmpresaSat' },
+        // Select de catálogo con «Otra» (2026-12-15): freno a los typos de
+        // SATRACK; proveedores menos frecuentes por texto libre.
+        { label: 'Empresa Satelital', name: 'vehEmpresaSat', options: empresasSatelitales, conOtra: true },
         { label: 'Usuario Satelital', name: 'vehUsuarioSat' },
         { label: 'Clave Satelital', name: 'vehClaveSat' },
         {

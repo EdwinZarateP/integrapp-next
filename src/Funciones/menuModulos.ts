@@ -101,10 +101,16 @@ export const PERFILES_POR_ITEM_MC: Record<string, readonly string[]> = {
   mc_estadovehiculos: ["ADMIN", "OPERATIVO", "CONTROL", "COORDINADOR", "FINANCIERO"],
   mc_novedadesot: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
   mc_citasentrega: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
-  // (2026-12-14) Pacientes FMC: tabla de pacientes + programación de entregas
-  // (PostgreSQL). El CLIENTE_FMC no pasa por /Modulos (micro-portal /PortalFmc);
-  // esta entrada es para el equipo Integra.
-  mc_fmcpacientes: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
+};
+
+/**
+ * (2026-12-14) Sub-ítems del módulo FMC (schema `fmc` de PostgreSQL). El
+ * CLIENTE_FMC no pasa por /Modulos (micro-portal /PortalFmc): esta matriz es
+ * para el equipo Integra.
+ */
+export const PERFILES_POR_ITEM_FMC: Record<string, readonly string[]> = {
+  fmc_pacientes: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
+  fmc_divipolas: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
 };
 
 /** Sub-ítems de Kabi restringidos (el resto los ve cualquiera). */
@@ -335,6 +341,23 @@ const GRUPOS: GrupoModulos[] = [
         ],
       },
       {
+        // (2026-12-14) Módulo FMC propio — tabla de pacientes de Fresenius
+        // Medical Care + programación de entregas (schema `fmc` de PostgreSQL).
+        // Vive DEBAJO de Kabi, fuera de «Otros Clientes»: es un mundo aparte
+        // (nuevo PostgreSQL, sin portal Mongo ni cookies de MEDICAL_CARE — sus
+        // guards leen solo usuario/perfil). El CLIENTE_FMC no pasa por acá:
+        // su entrada es el micro-portal /PortalFmc.
+        id: "fmc",
+        etiqueta: "FMC",
+        desc: "Pacientes y programación de entregas Medical Care",
+        icono: FaHeartbeat,
+        destino: "/FmcPacientes",
+        hijos: [
+          { id: "fmc_pacientes", etiqueta: "Pacientes y Entregas", icono: FaHeartbeat, destino: "/FmcPacientes" },
+          { id: "fmc_divipolas", etiqueta: "Divipolas", icono: FaMapMarkedAlt, destino: "/FmcDivipolas" },
+        ],
+      },
+      {
         // (2026-11-25, 5.ª tanda) La pantalla de botones de /MedicalCare fue
         // ELIMINADA (redundante con los submenús) y sus funciones admin están
         // en /ConfigMC. (6.ª tanda) El portal se muestra como «Otros
@@ -349,7 +372,6 @@ const GRUPOS: GrupoModulos[] = [
         portal: "MEDICAL_CARE",
         hijos: [
           { id: "mc_pacientes", etiqueta: "Pacientes", icono: FaHome, destino: "/GestionPacientes", portal: "MEDICAL_CARE" },
-          { id: "mc_fmcpacientes", etiqueta: "Pacientes FMC y Entregas", icono: FaHeartbeat, destino: "/FmcPacientes", portal: "MEDICAL_CARE" },
           { id: "mc_pedidosv3", etiqueta: "Pedidos V3", icono: FaBoxOpen, destino: "/GestionPedidosV3", portal: "MEDICAL_CARE" },
           { id: "mc_cruce", etiqueta: "Cruce Pacientes ↔ V3", icono: FaRoute, destino: "/CrucePacientesV3", portal: "MEDICAL_CARE" },
           { id: "mc_solicitud", etiqueta: "Solicitud de Vehículos", icono: FaTruck, destino: "/SolicitudVehiculos", portal: "MEDICAL_CARE" },
@@ -531,6 +553,10 @@ type CtxVis = { perfil: string; esPadrinoAdicional: boolean; esVisualizadorAdici
 const VISIBILIDAD: Record<string, (c: CtxVis) => boolean> = {
   kabi: (c) => c.clientes.includes("KABI"),
   medical_care: (c) => c.clientes.includes("MEDICAL_CARE"),
+  // (2026-12-14) El módulo FMC no depende de la cookie de portales (no es un
+  // portal Mongo): lo ven los perfiles que sus páginas admiten (los mismos de
+  // PERFILES_POR_ITEM_FMC, espejo de los guards de FmcPacientesP/FmcDivipolasP).
+  fmc: (c) => ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"].includes(c.perfil),
   seguridad: (c) => PERFILES_SEGURIDAD.includes(c.perfil) || c.esPadrinoAdicional,
   flota: (c) => PERFILES_FLOTA.includes(c.perfil),
   planeacion: (c) => c.perfil === "ADMIN",
@@ -547,6 +573,9 @@ for (const [id, perfiles] of Object.entries(PERFILES_POR_ITEM_MC)) {
   VISIBILIDAD[id] = (c) => perfiles.includes(c.perfil);
 }
 for (const [id, perfiles] of Object.entries(PERFILES_POR_ITEM_KB)) {
+  VISIBILIDAD[id] = (c) => perfiles.includes(c.perfil);
+}
+for (const [id, perfiles] of Object.entries(PERFILES_POR_ITEM_FMC)) {
   VISIBILIDAD[id] = (c) => perfiles.includes(c.perfil);
 }
 const visible = (id: string, c: CtxVis) => (VISIBILIDAD[id] ?? (() => true))(c);

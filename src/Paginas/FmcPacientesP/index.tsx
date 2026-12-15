@@ -16,38 +16,42 @@ import { useRouter } from 'next/navigation';
 import Swal from 'sweetalert2';
 import {
   FaSearch, FaPlus, FaEdit, FaTrash, FaCalendarPlus, FaHistory,
-  FaFileExcel, FaDownload, FaUndo, FaChevronLeft, FaChevronRight,
+  FaFileExcel, FaDownload, FaUndo, FaChevronLeft, FaChevronRight, FaMapMarkedAlt, FaUserSlash,
 } from 'react-icons/fa';
 import HeaderModulo from '@/Componentes/HeaderModulo';
+import FmcPlanificarDivipola from '@/Componentes/FmcPlanificarDivipola';
+import FmcAuditoriaModal, { detalleEventoFmc, fmtFechaHoraFmc } from '@/Componentes/FmcAuditoriaModal';
 import {
   listarPacientesFmc, obtenerPacienteFmc, crearPacienteFmc, editarPacienteFmc,
   eliminarPacienteFmc, reactivarPacienteFmc, importarPacientesFmc,
   exportarPacientesFmc, agregarProgramacionFmc, editarProgramacionFmc,
-  eliminarProgramacionFmc, importarProgramacionFmc, obtenerAuditoriaFmc,
-  plantillaPacientesFmcUrl, plantillaProgramacionFmcUrl,
+  eliminarProgramacionFmc, obtenerAuditoriaFmc,
+  plantillaPacientesFmcUrl, lookupDivipolaFmc,
   descargarBlob, descargarConAuth,
 } from '@/Funciones/ApiPedidos/apiFmc';
 import type { PacienteFmc, PacienteFmcData, ProgramacionFmc, EventoAuditoriaFmc } from '@/Funciones/ApiPedidos/apiFmc';
 import { trackAccion } from '@/Funciones/telemetriaApp';
+import { swalImportacionBloqueada } from '@/Funciones/swalImportacion';
 import './estilos.css';
-
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8000';
 
 const PERFILES_INTERNOS = ['ADMIN', 'OPERATIVO', 'CONTROL', 'COORDINADOR', 'ANALISTA'];
 
-const CAMPOS: { clave: keyof PacienteFmcData; etiqueta: string; obligatorio?: boolean; ancho?: string }[] = [
-  { clave: 'nombre', etiqueta: 'Nombre', obligatorio: true },
+// La zona (municipio/departamento/población/ruta/CEDI) NO vive en el paciente:
+// se consulta del catálogo por la llave divipola y se muestra como vista previa.
+// Sede y celular son OPCIONALES; el celular admite varios números separados
+// por guión/coma (VARCHAR(60) en la BD).
+// La CÉDULA es la única garantía (llave); todo lo demás puede llegar vacío.
+const CAMPOS: { clave: keyof PacienteFmcData; etiqueta: string; obligatorio?: boolean; placeholder?: string }[] = [
+  { clave: 'nombre', etiqueta: 'Nombre', placeholder: 'Opcional' },
   { clave: 'cedula', etiqueta: 'Cédula', obligatorio: true },
-  { clave: 'sede', etiqueta: 'Sede' },
-  { clave: 'direccion', etiqueta: 'Dirección' },
-  { clave: 'divipola', etiqueta: 'Divipola' },
-  { clave: 'departamento', etiqueta: 'Departamento' },
-  { clave: 'municipio', etiqueta: 'Municipio' },
-  { clave: 'poblacion', etiqueta: 'Población' },
-  { clave: 'ruta', etiqueta: 'Ruta' },
-  { clave: 'cedi', etiqueta: 'CEDI' },
-  { clave: 'celular', etiqueta: 'Celular' },
+  { clave: 'sede', etiqueta: 'Sede', placeholder: 'Opcional' },
+  { clave: 'direccion', etiqueta: 'Dirección', placeholder: 'Opcional' },
+  { clave: 'divipola', etiqueta: 'Divipola', obligatorio: true },
+  { clave: 'celular', etiqueta: 'Celular', placeholder: 'Opcional · ej: 3125443396-312447744' },
 ];
+
+/** Nombre visible: la cédula cuando el paciente no trae nombre. */
+const nombreO = (p: PacienteFmc) => p.nombre?.trim() || `Cédula ${p.cedula}`;
 
 const ESTADOS_PROG: Record<string, { etiqueta: string; clase: string }> = {
   PROGRAMADA: { etiqueta: 'Programada', clase: 'FP-chip--prog' },
@@ -57,8 +61,7 @@ const ESTADOS_PROG: Record<string, { etiqueta: string; clase: string }> = {
 };
 
 const VACIO: PacienteFmcData = {
-  cedula: '', nombre: '', sede: '', direccion: '', divipola: '',
-  departamento: '', municipio: '', poblacion: '', ruta: '', cedi: '', celular: '',
+  cedula: '', nombre: '', sede: '', direccion: '', divipola: '', celular: '',
 };
 
 const fmtFecha = (iso?: string | null) => {
@@ -82,23 +85,28 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
   const [cediFiltro, setCediFiltro] = useState('');
   const [rutaFiltro, setRutaFiltro] = useState('');
   const [verEliminados, setVerEliminados] = useState(false);
+  /** Filtros APLICADOS: solo cambian al presionar Buscar (los inputs por sí
+   *  solos no disparan consultas — decisión del usuario 2026-12-14). */
+  const [filtros, setFiltros] = useState({ q: '', cedi: '', ruta: '', inactivos: false });
 
   const [modalPaciente, setModalPaciente] = useState<{ abierto: boolean; editando: PacienteFmc | null }>({ abierto: false, editando: null });
   const [form, setForm] = useState<PacienteFmcData>(VACIO);
   const [guardando, setGuardando] = useState(false);
+  /** Vista previa de la zona del catálogo para la divipola digitada. */
+  const [zonaPreview, setZonaPreview] = useState<{ ok: boolean; texto: string } | null>(null);
 
   const [modalProg, setModalProg] = useState<{ abierto: boolean; cedula: string; nombre: string } | null>(null);
   const [proximas, setProximas] = useState<ProgramacionFmc[]>([]);
   const [historial, setHistorial] = useState<ProgramacionFmc[]>([]);
+  const [eventosPaciente, setEventosPaciente] = useState<EventoAuditoriaFmc[]>([]);
   const [cargandoProg, setCargandoProg] = useState(false);
   const [nuevaFecha, setNuevaFecha] = useState('');
   const [nuevaNota, setNuevaNota] = useState('');
 
   const [modalAuditoria, setModalAuditoria] = useState(false);
-  const [eventos, setEventos] = useState<EventoAuditoriaFmc[]>([]);
+  const [modalPlanZona, setModalPlanZona] = useState(false);
 
   const inputFile = useRef<HTMLInputElement>(null);
-  const inputFileProg = useRef<HTMLInputElement>(null);
 
   const esIntegra = !modoExterno;
 
@@ -119,7 +127,7 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
     setCargando(true);
     try {
       const res = await listarPacientesFmc(
-        { q, cedi: cediFiltro, ruta: rutaFiltro, activo: verEliminados ? false : true },
+        { q: filtros.q, cedi: filtros.cedi, ruta: filtros.ruta, activo: filtros.inactivos ? false : true },
         pag * LIMITE, LIMITE,
       );
       setItems(res.items);
@@ -130,28 +138,85 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
     } finally {
       setCargando(false);
     }
-  }, [q, cediFiltro, rutaFiltro, verEliminados]);
+  }, [filtros]);
+
+  /** Aplica los filtros digitados (única forma de disparar la búsqueda). */
+  const buscar = () => setFiltros({ q: q.trim(), cedi: cediFiltro.trim(), ruta: rutaFiltro.trim(), inactivos: verEliminados });
+
+  /** Miga: quita UN filtro aplicado y re-consulta (sincroniza input + filtro). */
+  const quitarFiltro = (campo: 'q' | 'cedi' | 'ruta' | 'inactivos') => {
+    if (campo === 'q') setQ('');
+    if (campo === 'cedi') setCediFiltro('');
+    if (campo === 'ruta') setRutaFiltro('');
+    if (campo === 'inactivos') setVerEliminados(false);
+    setFiltros(f => ({ ...f, [campo]: campo === 'inactivos' ? false : '' }));
+  };
+
+  const limpiarFiltros = () => {
+    setQ(''); setCediFiltro(''); setRutaFiltro(''); setVerEliminados(false);
+    setFiltros({ q: '', cedi: '', ruta: '', inactivos: false });
+  };
+
+  const hayFiltros = !!(filtros.q || filtros.cedi || filtros.ruta || filtros.inactivos);
 
   useEffect(() => {
     if (listo) cargar(0);
   }, [listo, cargar]);
 
   // ── Pacientes: CRUD ────────────────────────────────────────────────────────
-  const abrirCrear = () => { setForm(VACIO); setModalPaciente({ abierto: true, editando: null }); };
+  const abrirCrear = () => { setForm(VACIO); setZonaPreview(null); setModalPaciente({ abierto: true, editando: null }); };
+
+  /** Al salir del campo DIVIPOLA consulta el catálogo y muestra la VISTA
+   *  PREVIA de la zona (municipio · dpto · ruta · CEDI) — la zona NO se copia
+   *  al paciente: vive solo en fmc.divipolas. Si no existe, avisa que el
+   *  equipo Integra debe crearla primero (el guardado lo bloquea el backend). */
+  const autollenarDesdeDivipola = async (divipola: string) => {
+    const valor = divipola.replace(/\D/g, '');
+    if (valor.length < 3) { setZonaPreview(null); return; }
+    try {
+      const res = await lookupDivipolaFmc(valor);
+      if (res.encontrada && res.divipola) {
+        const z = res.divipola;
+        setZonaPreview({
+          ok: true,
+          texto: `${z.municipio || 'Sin municipio'}${z.departamento ? ` · ${z.departamento}` : ''}`
+            + `${z.ruta ? ` · ruta ${z.ruta}` : ''}${z.cedi ? ` · ${z.cedi}` : ''}`
+            + `${z.poblacion ? ` · ${z.poblacion}` : ''}`,
+        });
+      } else {
+        setZonaPreview({
+          ok: false,
+          texto: `La divipola ${valor} NO existe en el catálogo: el equipo Integra debe crearla `
+            + `primero (módulo Divipolas) antes de guardar este paciente.`,
+        });
+      }
+    } catch {
+      setZonaPreview(null);
+    }
+  };
 
   const abrirEditar = (p: PacienteFmc) => {
     setForm({
       cedula: p.cedula, nombre: p.nombre, sede: p.sede, direccion: p.direccion,
-      divipola: p.divipola, departamento: p.departamento, municipio: p.municipio,
-      poblacion: p.poblacion, ruta: p.ruta, cedi: p.cedi, celular: p.celular,
+      divipola: p.divipola, celular: p.celular,
     });
+    setZonaPreview(p.municipio || p.ruta ? {
+      ok: true,
+      texto: `${p.municipio || 'Sin municipio'}${p.departamento ? ` · ${p.departamento}` : ''}`
+        + `${p.ruta ? ` · ruta ${p.ruta}` : ''}${p.cedi ? ` · ${p.cedi}` : ''}`
+        + `${p.poblacion ? ` · ${p.poblacion}` : ''}`,
+    } : null);
     setModalPaciente({ abierto: true, editando: p });
   };
 
   const guardarPaciente = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.nombre.trim() || !form.cedula.trim()) {
-      Swal.fire('Campos requeridos', 'Nombre y cédula son obligatorios.', 'warning');
+    if (!form.cedula.trim()) {
+      Swal.fire('Campo requerido', 'La cédula es obligatoria (es la llave del paciente).', 'warning');
+      return;
+    }
+    if (!form.divipola.replace(/\D/g, '')) {
+      Swal.fire('Campo requerido', 'La divipola es obligatoria (define la zona y la ruta del paciente).', 'warning');
       return;
     }
     setGuardando(true);
@@ -167,7 +232,8 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
       Swal.fire('Listo', modalPaciente.editando ? 'Paciente actualizado' : 'Paciente creado', 'success');
       cargar(pagina);
     } catch (err: any) {
-      Swal.fire('Error', err?.response?.data?.detail || 'Error guardando el paciente', 'error');
+      const detalle = err?.response?.data?.detail;
+      Swal.fire('Error', typeof detalle === 'string' ? detalle : (detalle?.mensaje || 'Error guardando el paciente'), 'error');
     } finally {
       setGuardando(false);
     }
@@ -175,18 +241,18 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
 
   const eliminar = async (p: PacienteFmc) => {
     const resp = await Swal.fire({
-      title: `¿Eliminar a ${p.nombre}?`,
-      text: 'Borrado lógico: el paciente desaparece de la tabla pero su programación e historial se conservan.',
-      icon: 'warning', showCancelButton: true, confirmButtonText: 'Eliminar', confirmButtonColor: '#d33',
+      title: `¿Inactivar a ${nombreO(p)}?`,
+      text: 'El paciente queda INACTIVO: desaparece de la vista normal pero sigue viviendo en la base con su programación e historial completos. Se puede reactivar en cualquier momento.',
+      icon: 'warning', showCancelButton: true, confirmButtonText: 'Inactivar', confirmButtonColor: '#d33',
     });
     if (!resp.isConfirmed) return;
     try {
       await eliminarPacienteFmc(p.cedula);
-      trackAccion('fmc_eliminar_paciente');
-      Swal.fire('Eliminado', 'El paciente quedó eliminado (borrado lógico).', 'success');
+      trackAccion('fmc_inactivar_paciente');
+      Swal.fire('Inactivado', `${nombreO(p)} quedó inactivo (se ve con «Ver inactivos»).`, 'success');
       cargar(pagina);
     } catch (err: any) {
-      Swal.fire('Error', err?.response?.data?.detail || 'Error eliminando', 'error');
+      Swal.fire('Error', err?.response?.data?.detail || 'Error inactivando', 'error');
     }
   };
 
@@ -209,23 +275,22 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
       const creados = res.procesadas.filter(p => p.accion === 'creado').length;
       const actualizados = res.procesadas.filter(p => p.accion === 'actualizado').length;
       const sinCambios = res.procesadas.filter(p => p.accion === 'sin_cambios').length;
-      const erroresHtml = res.errores.length
-        ? `<div class="FP-swalErrores">${res.errores.slice(0, 12).map(e => `<div>Fila ${e.fila} (${e.cedula || '—'}): ${e.detalle}</div>`).join('')}${res.errores.length > 12 ? `<div>… y ${res.errores.length - 12} más</div>` : ''}</div>`
-        : '';
       Swal.fire({
         title: 'Importación terminada',
-        html: `<div class="FP-swalResumen">✅ Creados: <b>${creados}</b> · ♻️ Actualizados: <b>${actualizados}</b> · = Sin cambios: <b>${sinCambios}</b> · ❌ Errores: <b>${res.errores.length}</b></div>${erroresHtml}`,
-        icon: res.errores.length ? 'warning' : 'success',
+        html: `<div class="FP-swalResumen">✅ Creados: <b>${creados}</b> · ♻️ Actualizados: <b>${actualizados}</b> · = Sin cambios: <b>${sinCambios}</b></div>`,
+        icon: 'success',
       });
       cargar(0);
     } catch (err: any) {
+      if (swalImportacionBloqueada(err)) return;   // todo-o-nada (422 estructurado)
       Swal.fire('Error', err?.response?.data?.detail || 'Error importando el archivo', 'error');
     }
   };
 
   const exportar = async () => {
     try {
-      const blob = await exportarPacientesFmc({ q, cedi: cediFiltro, ruta: rutaFiltro, activo: verEliminados ? false : true });
+      // Exporta lo MISMO que muestra la tabla: los filtros APLICADOS.
+      const blob = await exportarPacientesFmc({ q: filtros.q, cedi: filtros.cedi, ruta: filtros.ruta, activo: filtros.inactivos ? false : true });
       descargarBlob(blob, `pacientes_fmc_${new Date().toISOString().slice(0, 10)}.xlsx`);
       trackAccion('fmc_exportar_pacientes');
     } catch {
@@ -233,15 +298,24 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
     }
   };
 
-  // ── Programación ───────────────────────────────────────────────────────────
+  // ── Programación / Expediente del paciente ─────────────────────────────────
+  // Se abre con el botón 📅 de la fila y CLICANDO LA CÉDULA: próximas entregas,
+  // historial de entregas y (abajo) el historial de CAMBIOS con quién/cuándo.
   const abrirProgramacion = async (p: PacienteFmc) => {
-    setModalProg({ abierto: true, cedula: p.cedula, nombre: p.nombre });
+    setModalProg({ abierto: true, cedula: p.cedula, nombre: p.nombre?.trim() || `cédula ${p.cedula}` });
     setCargandoProg(true);
     setNuevaFecha(''); setNuevaNota('');
+    setEventosPaciente([]);
     try {
       const res = await obtenerPacienteFmc(p.cedula);
       setProximas(res.proximas);
       setHistorial(res.historial);
+      // Historial de cambios (auditoría por cédula, incluidos los de cargas
+      // masivas). Best-effort: si falla, el expediente abre sin esa sección.
+      try {
+        const aud = await obtenerAuditoriaFmc({ cedula: p.cedula, limit: 200 });
+        setEventosPaciente(aud.items);
+      } catch { /* sin auditoría */ }
     } catch (err: any) {
       Swal.fire('Error', err?.response?.data?.detail || 'Error cargando la programación', 'error');
       setModalProg(null);
@@ -312,55 +386,8 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
     }
   };
 
-  const importarProgramacion = async (archivo: File) => {
-    Swal.fire({ title: 'Importando…', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
-    try {
-      const res = await importarProgramacionFmc(archivo);
-      trackAccion('fmc_importar_programacion');
-      const creadas = res.procesadas.filter(p => p.accion === 'creada').length;
-      const erroresHtml = res.errores.length
-        ? `<div class="FP-swalErrores">${res.errores.slice(0, 12).map(e => `<div>Fila ${e.fila} (${e.cedula || '—'}): ${e.detalle}</div>`).join('')}${res.errores.length > 12 ? `<div>… y ${res.errores.length - 12} más</div>` : ''}</div>`
-        : '';
-      Swal.fire({
-        title: 'Programación importada',
-        html: `<div class="FP-swalResumen">✅ Creadas: <b>${creadas}</b> · ♻️ Notas actualizadas: <b>${res.procesadas.length - creadas}</b> · ❌ Errores: <b>${res.errores.length}</b></div>${erroresHtml}`,
-        icon: res.errores.length ? 'warning' : 'success',
-      });
-      cargar(pagina);
-    } catch (err: any) {
-      Swal.fire('Error', err?.response?.data?.detail || 'Error importando', 'error');
-    }
-  };
-
   // ── Auditoría ──────────────────────────────────────────────────────────────
-  const abrirAuditoria = async () => {
-    setModalAuditoria(true);
-    try {
-      const res = await obtenerAuditoriaFmc({ limit: 300 });
-      setEventos(res.items);
-    } catch {
-      Swal.fire('Error', 'Error cargando la auditoría', 'error');
-      setModalAuditoria(false);
-    }
-  };
-
-  const detalleEvento = (ev: EventoAuditoriaFmc): string => {
-    if (ev.detalle?.campos?.length) {
-      return ev.detalle.campos.map(c => `${c.campo}: ${String(c.valor_anterior ?? '—')} → ${String(c.valor_nuevo ?? '—')}`).join(' · ');
-    }
-    if (ev.detalle?.resumen) {
-      return Object.entries(ev.detalle.resumen).map(([k, v]) => `${k}: ${v}`).join(' · ');
-    }
-    if (ev.accion === 'eliminacion' && ev.detalle?.snapshot) {
-      const s = ev.detalle.snapshot as Record<string, any>;
-      return `${s.nombre || ''} ${s.cedula ? `(${s.cedula})` : ''} ${s.fecha_entrega ? '· ' + fmtFecha(s.fecha_entrega) : ''}`.trim() || '—';
-    }
-    if (ev.accion === 'creacion' && ev.detalle?.snapshot) {
-      const s = ev.detalle.snapshot as Record<string, any>;
-      return `${s.nombre || ''} ${s.cedula ? `(${s.cedula})` : ''} ${s.fecha_entrega ? '· ' + fmtFecha(s.fecha_entrega) : ''}`.trim() || '—';
-    }
-    return '—';
-  };
+  const abrirAuditoria = () => setModalAuditoria(true);   // el modal fetchea solo
 
   if (!listo) return null;
 
@@ -378,37 +405,53 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
         <div className="FP-barra">
           <div className="FP-filtros">
             <input className="FP-input FP-input--q" placeholder="Buscar por cédula o nombre…"
-              value={q} onChange={e => setQ(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && cargar(0)} />
+              value={q} onChange={e => setQ(e.target.value)} />
             <input className="FP-input" placeholder="CEDI"
               value={cediFiltro} onChange={e => setCediFiltro(e.target.value)} />
             <input className="FP-input" placeholder="Ruta"
               value={rutaFiltro} onChange={e => setRutaFiltro(e.target.value)} />
-            <button className="FP-btn FP-btn--primario" onClick={() => cargar(0)}>
+            <button className="FP-btn FP-btn--primario" onClick={buscar}>
               <FaSearch /> Buscar
             </button>
             <label className="FP-check">
               <input type="checkbox" checked={verEliminados}
                 onChange={e => setVerEliminados(e.target.checked)} />
-              Ver eliminados
+              Ver inactivos
             </label>
           </div>
           <div className="FP-acciones">
             <button className="FP-btn FP-btn--primario" onClick={abrirCrear}><FaPlus /> Nuevo paciente</button>
             {esIntegra && (
               <>
+                <button className="FP-btn" onClick={() => setModalPlanZona(true)}><FaMapMarkedAlt /> Planificar por divipola</button>
                 <button className="FP-btn" onClick={() => inputFile.current?.click()}><FaFileExcel /> Importar pacientes</button>
-                <button className="FP-btn" onClick={() => inputFileProg.current?.click()}><FaCalendarPlus /> Importar programación</button>
-                <button className="FP-btn" onClick={() => descargarConAuth(`${API_BASE}${plantillaProgramacionFmcUrl}`, 'plantilla_programacion_fmc.xlsx').catch(() => Swal.fire('Error', 'Error descargando la plantilla', 'error'))}><FaDownload /> Plantilla programación</button>
                 <button className="FP-btn" onClick={abrirAuditoria}><FaHistory /> Auditoría</button>
               </>
             )}
-            <button className="FP-btn" onClick={() => descargarConAuth(`${API_BASE}${plantillaPacientesFmcUrl}`, 'plantilla_pacientes_fmc.xlsx').catch(() => Swal.fire('Error', 'Error descargando la plantilla', 'error'))}><FaDownload /> Plantilla</button>
+            <button className="FP-btn" onClick={() => descargarConAuth(plantillaPacientesFmcUrl, 'plantilla_pacientes_fmc.xlsx').catch(() => Swal.fire('Error', 'Error descargando la plantilla', 'error'))}><FaDownload /> Plantilla</button>
             <button className="FP-btn" onClick={exportar}><FaFileExcel /> Exportar</button>
           </div>
         </div>
+        {/* Migas de filtros aplicados: clic en ✕ quita y re-consulta */}
+        {hayFiltros && (
+          <div className="FP-migas">
+            {filtros.q && (
+              <span className="FP-miga">🔍 «{filtros.q}»<button className="FP-migaX" onClick={() => quitarFiltro('q')}>✕</button></span>
+            )}
+            {filtros.cedi && (
+              <span className="FP-miga">🏢 CEDI: {filtros.cedi}<button className="FP-migaX" onClick={() => quitarFiltro('cedi')}>✕</button></span>
+            )}
+            {filtros.ruta && (
+              <span className="FP-miga">🛣 Ruta: {filtros.ruta}<button className="FP-migaX" onClick={() => quitarFiltro('ruta')}>✕</button></span>
+            )}
+            {filtros.inactivos && (
+              <span className="FP-miga">👤 Inactivos<button className="FP-migaX" onClick={() => quitarFiltro('inactivos')}>✕</button></span>
+            )}
+            <button className="FP-miga FP-miga--limpiar" onClick={limpiarFiltros}>Limpiar todo</button>
+          </div>
+        )}
         <span className="FP-hint">
-          {total} paciente{total === 1 ? '' : 's'} · {verEliminados ? 'eliminados' : 'activos'}
+          {total} paciente{total === 1 ? '' : 's'} · {filtros.inactivos ? 'inactivos' : 'vigentes'}
           {esIntegra ? ' · la programación de entregas la edita solo Integra' : ' · la programación de entregas la define el equipo Integra'}
         </span>
 
@@ -418,23 +461,45 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
             <div className="FP-cargando">Cargando…</div>
           ) : items.length === 0 ? (
             <div className="FP-vacio">
-              <b>Sin pacientes{verEliminados ? ' eliminados' : ''}.</b>
+              <b>Sin pacientes {verEliminados ? 'inactivos' : 'vigentes'}.</b>
               {esIntegra && <span>Importe el Excel del cliente o cree el primero con «Nuevo paciente».</span>}
             </div>
           ) : (
             <table className="FP-tabla">
               <thead>
                 <tr>
+                  <th></th>
                   <th>Nombre</th><th>Cédula</th><th>Sede</th><th>Dirección</th>
                   <th>Municipio</th><th>Población</th><th>Ruta</th><th>CEDI</th>
-                  <th>Celular</th><th>Próximas entregas</th><th>Últ. cambio</th><th></th>
+                  <th>Celular</th><th>Próximas entregas</th><th>Últ. cambio</th>
                 </tr>
               </thead>
               <tbody>
                 {items.map(p => (
                   <tr key={p.cedula} className={p.activo === false ? 'FP-fila--eliminada' : ''}>
-                    <td className="FP-tdNombre">{p.nombre}</td>
-                    <td className="FP-tdCedula">{p.cedula}</td>
+                    <td className="FP-tdAcciones">
+                      <button className="FP-iconBtn" title="Programación de entregas" onClick={() => abrirProgramacion(p)}>
+                        <FaCalendarPlus />
+                      </button>
+                      {p.activo === false ? (
+                        <button className="FP-iconBtn FP-iconBtn--ok" title="Reactivar (volver a vigente)" onClick={() => reactivar(p)}><FaUndo /></button>
+                      ) : (
+                        <>
+                          <button className="FP-iconBtn FP-iconBtn--edit" title="Editar" onClick={() => abrirEditar(p)}><FaEdit /></button>
+                          <button className="FP-iconBtn FP-iconBtn--del" title="Inactivar (sigue en la base, no se borra)" onClick={() => eliminar(p)}><FaUserSlash /></button>
+                        </>
+                      )}
+                    </td>
+                    <td className="FP-tdNombre">
+                      {p.nombre?.trim() || <span className="FP-suave">—</span>}
+                      {p.activo === false && <span className="FP-chip FP-chip--cancelada" style={{ marginLeft: 6 }}>INACTIVO</span>}
+                    </td>
+                    <td className="FP-tdCedula">
+                      <button className="FP-linkCedula" title="Expediente del paciente: entregas e historial de cambios"
+                        onClick={() => abrirProgramacion(p)}>
+                        {p.cedula}
+                      </button>
+                    </td>
                     <td>{p.sede}</td>
                     <td className="FP-tdDireccion" title={p.direccion}>{p.direccion}</td>
                     <td>{p.municipio}{p.departamento ? <span className="FP-suave"> ({p.departamento})</span> : null}</td>
@@ -451,19 +516,6 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
                     </td>
                     <td className="FP-tdCambio">
                       {p.actualizado_por ? <><span className="FP-suave">{p.actualizado_por}</span><br />{fmtFecha(p.actualizado_en)}</> : '—'}
-                    </td>
-                    <td className="FP-tdAcciones">
-                      <button className="FP-iconBtn" title="Programación de entregas" onClick={() => abrirProgramacion(p)}>
-                        <FaCalendarPlus />
-                      </button>
-                      {p.activo === false ? (
-                        <button className="FP-iconBtn FP-iconBtn--ok" title="Reactivar" onClick={() => reactivar(p)}><FaUndo /></button>
-                      ) : (
-                        <>
-                          <button className="FP-iconBtn FP-iconBtn--edit" title="Editar" onClick={() => abrirEditar(p)}><FaEdit /></button>
-                          <button className="FP-iconBtn FP-iconBtn--del" title="Eliminar" onClick={() => eliminar(p)}><FaTrash /></button>
-                        </>
-                      )}
                     </td>
                   </tr>
                 ))}
@@ -482,11 +534,16 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
         )}
       </div>
 
+      {/* Modal planificación por divipola (solo Integra) */}
+      {esIntegra && (
+        <FmcPlanificarDivipola
+          abierta={modalPlanZona}
+          alCerrar={(refrescar) => { setModalPlanZona(false); if (refrescar) cargar(pagina); }} />
+      )}
+
       {/* Inputs de archivo ocultos */}
       <input ref={inputFile} type="file" accept=".xlsx" hidden
         onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importarExcel(f); }} />
-      <input ref={inputFileProg} type="file" accept=".xlsx" hidden
-        onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importarProgramacion(f); }} />
 
       {/* Modal paciente */}
       {modalPaciente.abierto && (
@@ -498,13 +555,20 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
                 <div key={c.clave} className="FP-campo">
                   <label>{c.etiqueta}{c.obligatorio ? ' *' : ''}</label>
                   <input
-                    value={String(form[c.clave] || '')}
+                    value={String(form[c.clave] ?? '')}
+                    placeholder={c.placeholder}
                     disabled={c.clave === 'cedula' && !!modalPaciente.editando}
                     title={c.clave === 'cedula' && modalPaciente.editando ? 'La cédula es la llave: no es editable' : undefined}
+                    onBlur={c.clave === 'divipola' ? e => autollenarDesdeDivipola(e.target.value) : undefined}
                     onChange={e => setForm(f => ({ ...f, [c.clave]: e.target.value }))} />
                 </div>
               ))}
             </div>
+            {zonaPreview && (
+              <p className={`FP-zonaPreview ${zonaPreview.ok ? '' : 'FP-zonaPreview--error'}`}>
+                {zonaPreview.ok ? '🗺️ ' : '⚠️ '}{zonaPreview.texto}
+              </p>
+            )}
             {modalPaciente.editando && (
               <p className="FP-modalHint">
                 Última actualización: <b>{modalPaciente.editando.actualizado_por || modalPaciente.editando.creado_por || '—'}</b>
@@ -525,7 +589,7 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
       {modalProg?.abierto && (
         <div className="FP-overlay" onClick={e => { if (e.target === e.currentTarget) setModalProg(null); }}>
           <div className="FP-modal FP-modal--prog">
-            <h3>📅 Entregas de {modalProg.nombre}</h3>
+            <h3>🧾 Expediente de {modalProg.nombre}</h3>
             <span className="FP-suave">Cédula {modalProg.cedula}</span>
 
             {cargandoProg ? (
@@ -537,10 +601,16 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
                   ? <p className="FP-suave">Sin fechas próximas programadas.</p>
                   : (
                     <table className="FP-tabla FP-tabla--prog">
-                      <thead><tr><th>Fecha</th><th>Estado</th><th>Nota</th>{esIntegra && <th></th>}</tr></thead>
+                      <thead><tr>{esIntegra && <th></th>}<th>Fecha</th><th>Estado</th><th>Nota</th></tr></thead>
                       <tbody>
                         {proximas.map(prog => (
                           <tr key={prog.id}>
+                            {esIntegra && (
+                              <td className="FP-tdAcciones">
+                                <button className="FP-iconBtn FP-iconBtn--edit" title="Mover fecha" onClick={() => moverFecha(prog)}><FaEdit /></button>
+                                <button className="FP-iconBtn FP-iconBtn--del" title="Eliminar" onClick={() => eliminarFecha(prog)}><FaTrash /></button>
+                              </td>
+                            )}
                             <td className="FP-tdFecha">{fmtFecha(prog.fecha_entrega)}</td>
                             <td>
                               {esIntegra ? (
@@ -552,12 +622,6 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
                               )}
                             </td>
                             <td className="FP-tdNota" title={prog.nota}>{prog.nota || '—'}</td>
-                            {esIntegra && (
-                              <td className="FP-tdAcciones">
-                                <button className="FP-iconBtn FP-iconBtn--edit" title="Mover fecha" onClick={() => moverFecha(prog)}><FaEdit /></button>
-                                <button className="FP-iconBtn FP-iconBtn--del" title="Eliminar" onClick={() => eliminarFecha(prog)}><FaTrash /></button>
-                              </td>
-                            )}
                           </tr>
                         ))}
                       </tbody>
@@ -577,7 +641,7 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
 
                 {historial.length > 0 && (
                   <details className="FP-historial">
-                    <summary>Historial ({historial.length})</summary>
+                    <summary>Entregas pasadas ({historial.length})</summary>
                     <table className="FP-tabla FP-tabla--prog">
                       <thead><tr><th>Fecha</th><th>Estado</th><th>Nota</th></tr></thead>
                       <tbody>
@@ -592,6 +656,36 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
                     </table>
                   </details>
                 )}
+
+                {/* Historial de CAMBIOS del paciente: quién tocó qué y cuándo
+                    (ediciones, cargas masivas y también cambios de sus fechas
+                    de entrega). Visible para Integra y para el cliente. */}
+                {eventosPaciente.length > 0 && (
+                  <details className="FP-historial">
+                    <summary>Historial de cambios ({eventosPaciente.length})</summary>
+                    <div className="FP-tablaWrap FP-tablaWrap--cambios">
+                      <table className="FP-tabla FP-tabla--prog">
+                        <thead><tr><th>Cuándo</th><th>Quién</th><th>Acción</th><th>Detalle</th></tr></thead>
+                        <tbody>
+                          {eventosPaciente.map(ev => (
+                            <tr key={ev.id}>
+                              <td className="FP-tdFecha">{fmtFechaHoraFmc(ev.fecha)}</td>
+                              <td>
+                                {ev.actor_nombre || ev.actor_usuario}
+                                <span className={`FP-chip ${ev.actor_origen === 'CLIENTE' ? 'FP-chip--reprog' : 'FP-chip--prog'}`}>{ev.actor_origen}</span>
+                              </td>
+                              <td>
+                                <span className={`FP-chip FP-chip--acc-${ev.accion}`}>{ev.accion}</span>
+                                {ev.entidad === 'programacion' ? ' entrega' : ''}
+                              </td>
+                              <td className="FP-tdNota" title={detalleEventoFmc(ev)}>{detalleEventoFmc(ev)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </details>
+                )}
               </>
             )}
 
@@ -602,34 +696,13 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
         </div>
       )}
 
-      {/* Modal auditoría (solo Integra) */}
-      {modalAuditoria && (
-        <div className="FP-overlay" onClick={e => { if (e.target === e.currentTarget) setModalAuditoria(false); }}>
-          <div className="FP-modal FP-modal--aud">
-            <h3>📋 Auditoría del módulo</h3>
-            <span className="FP-suave">Toda escritura, de Integra y del cliente. Los eventos más recientes primero.</span>
-            <div className="FP-tablaWrap FP-tablaWrap--aud">
-              <table className="FP-tabla">
-                <thead><tr><th>Cuándo</th><th>Quién</th><th>Origen</th><th>Acción</th><th>Entidad</th><th>Detalle</th></tr></thead>
-                <tbody>
-                  {eventos.map(ev => (
-                    <tr key={ev.id}>
-                      <td className="FP-tdFecha">{new Date(ev.fecha.replace(' ', 'T') + (ev.fecha.endsWith('Z') ? '' : 'Z')).toLocaleString('es-CO')}</td>
-                      <td>{ev.actor_nombre || ev.actor_usuario}</td>
-                      <td><span className={`FP-chip ${ev.actor_origen === 'CLIENTE' ? 'FP-chip--reprog' : ''}`}>{ev.actor_origen}</span></td>
-                      <td><span className={`FP-chip FP-chip--acc-${ev.accion}`}>{ev.accion}</span></td>
-                      <td>{ev.entidad === 'programacion' ? 'entrega' : 'paciente'}{ev.cedula ? ` · ${ev.cedula}` : ''}</td>
-                      <td className="FP-tdDetalle" title={detalleEvento(ev)}>{detalleEvento(ev)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="FP-modalPie">
-              <button className="FP-btn" onClick={() => setModalAuditoria(false)}>Cerrar</button>
-            </div>
-          </div>
-        </div>
+      {/* Modal auditoría (solo Integra) — componente compartido con Divipolas */}
+      {esIntegra && (
+        <FmcAuditoriaModal
+          abierto={modalAuditoria}
+          titulo="📋 Auditoría del módulo"
+          subtitulo="Toda escritura, de Integra y del cliente. Los eventos más recientes primero."
+          alCerrar={() => setModalAuditoria(false)} />
       )}
     </div>
   );

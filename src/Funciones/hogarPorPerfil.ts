@@ -20,6 +20,10 @@ const HOGAR_POR_PERFIL: Record<string, string> = {
   CLIENTE_ESTUDIOS: "/PortalSeguridad",
   CLIENTE: "/indicadores/mis-clientes",
   PADRINO: "/revision",
+  // (2026-12-14) CLIENTE_FMC ya entra a la app (portal de pacientes FMC):
+  // micro-portal — sin él aquí, el LanzadorModulos le mostraba TODA la Torre
+  // de Control (cuando se diseñó este mapa no ingresaba a la aplicación).
+  CLIENTE_FMC: "/PortalFmc",
 };
 
 export function hogarPorPerfil(): string {

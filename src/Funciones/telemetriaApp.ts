@@ -21,6 +21,9 @@ const API = process.env.NEXT_PUBLIC_API_BASE_URL || '';
 
 /** Ruta (prefijo) → módulo. La PRIMERA coincidencia gana (orden importa). */
 const MODULOS_POR_RUTA: [string, string][] = [
+  ['/FmcPacientes', 'fmc'],
+  ['/FmcDivipolas', 'fmc'],
+  ['/PortalFmc', 'fmc'],
   ['/PedidosCompletados', 'kabi_pedidos'],
   ['/Pedidos', 'kabi_pedidos'],
   ['/CargarPedidos', 'kabi_pedidos'],

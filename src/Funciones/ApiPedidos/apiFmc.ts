@@ -18,11 +18,6 @@ export type PacienteFmc = {
   nombre: string;
   direccion: string;
   divipola: string;
-  departamento: string;
-  municipio: string;
-  poblacion: string;
-  ruta: string;
-  cedi: string;
   celular: string;
   activo?: boolean;
   creado_por?: string;
@@ -31,9 +26,24 @@ export type PacienteFmc = {
   actualizado_en?: string;
   /** Próximas fechas de entrega (ISO), ≤ 3 meses — la vista del cliente. */
   proximas?: string[];
+  /** Zona consultada del catálogo fmc.divipolas por la llave divipola
+   *  (solo lectura: NO vive en el paciente). */
+  municipio?: string | null;
+  departamento?: string | null;
+  poblacion?: string | null;
+  ruta?: string | null;
+  cedi?: string | null;
 };
 
-export type PacienteFmcData = Omit<PacienteFmc, 'id' | 'activo' | 'creado_por' | 'creado_en' | 'actualizado_por' | 'actualizado_en' | 'proximas'>;
+/** Payload de creación/edición: solo los datos propios del paciente. */
+export type PacienteFmcData = {
+  cedula: string;
+  nombre: string;
+  sede?: string;
+  direccion?: string;
+  divipola: string;
+  celular?: string;
+};
 
 export type ProgramacionFmc = {
   id: number;
@@ -171,6 +181,78 @@ export const importarProgramacionFmc = async (archivo: File) => {
 };
 
 export const plantillaProgramacionFmcUrl = `${RAIZ}/programacion/plantilla`;
+
+// ── Catálogo de Divipolas → Ruta (escritura solo Integra) ────────────────────
+export type DivipolaFmc = {
+  id?: number;
+  divipola: string;
+  municipio: string;
+  departamento: string;
+  poblacion: string;
+  ruta: string;
+  cedi: string;
+  leadtime_urg?: number | null;
+  leadtime_frl?: number | null;
+  actualizado_por?: string;
+  actualizado_en?: string;
+};
+
+export type DivipolaFmcData = Omit<DivipolaFmc, 'id' | 'actualizado_por' | 'actualizado_en'>;
+
+export const listarDivipolasFmc = async (q = '', skip = 0, limit = 200) => {
+  const { data } = await api.get(`${RAIZ}/divipolas`, { params: { q, skip, limit } });
+  return data as { total: number; items: DivipolaFmc[] };
+};
+
+/** Lookup de auto-llenado del formulario de paciente (divipola → ruta/CEDI/municipio). */
+export const lookupDivipolaFmc = async (divipola: string) => {
+  const { data } = await api.get(`${RAIZ}/divipolas/por-divipola`, { params: { divipola } });
+  return data as { encontrada: boolean; divipola?: DivipolaFmc };
+};
+
+export const crearDivipolaFmc = async (d: DivipolaFmcData) => {
+  const { data } = await api.post(`${RAIZ}/divipolas/crear`, d);
+  return data as { mensaje: string; divipola: DivipolaFmc };
+};
+
+export const editarDivipolaFmc = async (divipola: string, d: DivipolaFmcData) => {
+  const { data } = await api.put(`${RAIZ}/divipolas/editar`, { ...d, divipola }, { params: { divipola } });
+  return data as { mensaje: string; divipola: DivipolaFmc };
+};
+
+export const eliminarDivipolaFmc = async (divipola: string) => {
+  const { data } = await api.delete(`${RAIZ}/divipolas/eliminar`, { params: { divipola } });
+  return data as { mensaje: string };
+};
+
+export const importarDivipolasFmc = async (archivo: File) => {
+  const form = new FormData();
+  form.append('archivo', archivo);
+  const { data } = await api.post(`${RAIZ}/divipolas/importar-excel`, form,
+    { headers: { 'Content-Type': 'multipart/form-data' } });
+  return data as {
+    mensaje: string;
+    procesadas: { fila: number; divipola: string; accion: string }[];
+    errores: { fila: number; divipola: string; detalle: string }[];
+  };
+};
+
+export const plantillaDivipolasFmcUrl = `${RAIZ}/divipolas/plantilla`;
+
+export const exportarDivipolasFmc = async (q = '') => {
+  const { data } = await api.get(`${RAIZ}/divipolas/exportar-excel`, { params: { q }, responseType: 'blob' });
+  return data as Blob;
+};
+
+/** (2026-12-14) Planificación por zona: aplica las fechas a todos los pacientes
+ *  activos de la divipola (no duplica las que ya existen). Solo Integra. */
+export const planificarDivipolaFmc = async (body: { divipola: string; fechas: string[]; nota?: string }) => {
+  const { data } = await api.post(`${RAIZ}/programacion/planificar-divipola`, body);
+  return data as {
+    mensaje: string; divipola: string; pacientes: number;
+    creadas: number; omitidas: number; fechas: string[];
+  };
+};
 
 // ── Auditoría (solo Integra) ──────────────────────────────────────────────────
 export const obtenerAuditoriaFmc = async (params: { entidad?: string; cedula?: string; accion?: string; limit?: number; skip?: number } = {}) => {
