@@ -481,6 +481,13 @@ const GestionUsuariosP: React.FC = () => {
     e.preventDefault();
     if (!modalEditar?.id) return;
     setErrorEditar('');
+    // (2026-12-15) El correo es la llave del login: al editar tampoco puede
+    // quedar asignado a dos cuentas (se ignora el propio usuario).
+    const correoNuevo = (formEditar.correo || '').trim().toLowerCase();
+    if (correoNuevo && usuarios.some(u => u.id !== modalEditar.id && (u.correo || '').trim().toLowerCase() === correoNuevo)) {
+      setErrorEditar(`El correo ${formEditar.correo.trim()} ya pertenece a otro usuario. El ingreso es por correo: debe ser único.`);
+      return;
+    }
     setGuardandoEditar(true);
     try {
       const res = await actualizarDatosUsuario(modalEditar.id, {
@@ -565,6 +572,13 @@ const GestionUsuariosP: React.FC = () => {
     const correoLimpio = (form.correo || '').trim();
     if (!correoLimpio || !correoLimpio.includes('@')) {
       setError('El correo es obligatorio: es el identificador con el que el usuario entra a la aplicación.');
+      return;
+    }
+    // (2026-12-15) El correo es la llave del login: no puede repetirse. Se
+    // valida al instante contra la lista cargada (el backend re-valida igual).
+    const repetido = usuarios.some(u => (u.correo || '').trim().toLowerCase() === correoLimpio.toLowerCase());
+    if (repetido) {
+      setError(`El correo ${correoLimpio} ya pertenece a otro usuario. El ingreso es por correo: debe ser único.`);
       return;
     }
     setGuardando(true);

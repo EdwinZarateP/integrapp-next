@@ -260,6 +260,89 @@ export const obtenerAuditoriaFmc = async (params: { entidad?: string; cedula?: s
   return data as { total: number; items: EventoAuditoriaFmc[] };
 };
 
+// ── Planeación de Entregas (2026-12-15, solo Integra) ─────────────────────────
+// Tablero mensual por CEDI + drag & drop de pacientes entre días + topes +
+// generación del mes siguiente (sábados despachables; domingos/festivos corren).
+const RAIZ_PL = `${BASE}/fmc/planeacion`;
+
+export type PacienteTablero = {
+  id: number;
+  cedula: string;
+  nombre: string;
+  ruta: string;
+  cedi: string;
+  estado: string;
+  nota: string;
+};
+
+export type DiaTablero = {
+  fecha: string;             // ISO YYYY-MM-DD
+  dia_semana: number;        // 0=lunes … 6=domingo
+  festivo: boolean;
+  domingo: boolean;
+  total: number;
+  por_cedi: Record<string, number>;
+  pacientes: PacienteTablero[];
+};
+
+export type TableroPlaneacion = {
+  mes: string;               // YYYY-MM
+  cedi_filtro: string;
+  cedis: string[];
+  topes: Record<string, number>;
+  festivos: string[];
+  total_mes: number;
+  dias: DiaTablero[];
+};
+
+export type TopeCedi = {
+  cedi: string;
+  tope: number;
+  actualizado_por: string;
+  actualizado_en: string;
+};
+
+export type GenerarMesResultado = {
+  mes_base: string;
+  mes_nuevo: string;
+  aplicado: boolean;
+  resumen: {
+    entregas_mes_base: number;
+    a_crear: number;
+    omitidas_existentes: number;
+    omitidas_inactivos: number;
+    ajustadas_por_regla: number;
+    creadas?: number;
+  };
+  a_crear: { cedula: string; fecha_actual: string; fecha_nueva: string; motivo?: string }[];
+  omitidas: { cedula: string; fecha_actual: string; fecha_nueva: string; motivo: string }[];
+};
+
+export const obtenerTableroPlaneacion = async (mes: string, cedi = '') => {
+  const { data } = await api.get(`${RAIZ_PL}/tablero`, { params: { mes, ...(cedi ? { cedi } : {}) } });
+  return data as TableroPlaneacion;
+};
+
+export const moverProgramacionPlaneacion = async (body: { id: number; fecha_nueva: string }) => {
+  const { data } = await api.post(`${RAIZ_PL}/mover`, body);
+  return data as { mensaje: string; programacion: ProgramacionFmc; advertencia?: string };
+};
+
+export const obtenerTopesPlaneacion = async () => {
+  const { data } = await api.get(`${RAIZ_PL}/topes`);
+  return data as { items: TopeCedi[] };
+};
+
+export const guardarTopePlaneacion = async (body: { cedi: string; tope: number }) => {
+  const { data } = await api.put(`${RAIZ_PL}/topes`, body);
+  return data as { mensaje: string; tope: TopeCedi };
+};
+
+export const generarMesPlaneacion = async (body: { mes_base: string; aplicar: boolean; nota?: string }) => {
+  const { data } = await api.post(`${RAIZ_PL}/generar-mes`, body);
+  return data as GenerarMesResultado;
+};
+
 /** Descarga un blob como archivo (patrón cuentasPlaca/financiero). */
 export const descargarBlob = (blob: Blob, nombre: string) => {
   const url = window.URL.createObjectURL(blob);

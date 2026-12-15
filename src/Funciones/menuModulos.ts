@@ -111,6 +111,7 @@ export const PERFILES_POR_ITEM_MC: Record<string, readonly string[]> = {
 export const PERFILES_POR_ITEM_FMC: Record<string, readonly string[]> = {
   fmc_pacientes: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
   fmc_divipolas: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
+  fmc_planeacion: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
 };
 
 /** Sub-ítems de Kabi restringidos (el resto los ve cualquiera). */
@@ -355,6 +356,9 @@ const GRUPOS: GrupoModulos[] = [
         hijos: [
           { id: "fmc_pacientes", etiqueta: "Pacientes y Entregas", icono: FaHeartbeat, destino: "/FmcPacientes" },
           { id: "fmc_divipolas", etiqueta: "Divipolas", icono: FaMapMarkedAlt, destino: "/FmcDivipolas" },
+          // (2026-12-15) Tablero mensual por CEDI: drag & drop de pacientes entre
+          // días + topes + generación del mes siguiente (solo equipo Integra).
+          { id: "fmc_planeacion", etiqueta: "Planeación de Entregas", icono: FaCalendarDay, destino: "/FmcPlaneacion" },
         ],
       },
       {
