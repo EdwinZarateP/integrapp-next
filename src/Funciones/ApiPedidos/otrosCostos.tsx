@@ -360,6 +360,10 @@ export const anularSolicitud = async (consecutivo: string, usuario: string, moti
 export interface FiltrosListado {
   usuario: string;
   estado?: string;
+  // (2026-12-16) Área del flujo (quién tiene la pelota): operativo | aprobacion
+  // | tramite | pago. El backend la compone con estado + tramite_vulcano +
+  // devolucion_info.etapa — convive con `estado` por compatibilidad.
+  area?: string;
   fecha_inicio?: string;
   fecha_fin?: string;
   pedido?: string;
@@ -373,7 +377,7 @@ export interface FiltrosListado {
 
 const aParams = (f: FiltrosListado): Record<string, string | number> => {
   const p: Record<string, string | number> = { usuario: f.usuario };
-  (['estado', 'fecha_inicio', 'fecha_fin', 'pedido', 'placa', 'manifiesto', 'cliente', 'regional'] as const).forEach((k) => {
+  (['estado', 'area', 'fecha_inicio', 'fecha_fin', 'pedido', 'placa', 'manifiesto', 'cliente', 'regional'] as const).forEach((k) => {
     if (f[k]) p[k] = f[k] as string;
   });
   if (f.skip !== undefined) p.skip = f.skip;
@@ -442,4 +446,74 @@ export const importarPago = async (usuario: string, archivo: File): Promise<Resu
 export const devolverDelHistorico = async (consecutivo: string, usuario: string, motivo: string) => {
   const res = await api.post(`${BASE_URL}/devolver-del-historico`, { consecutivo, usuario, motivo });
   return res.data;
+};
+
+// ── Indicadores del flujo (2026-12-16) ─────────────────────────────────────
+// Espejo del contrato de GET /otros-costos/indicadores: pendientes por área
+// (foto de HOY, no depende del rango), tiempos por tramo y rework de las
+// pagadas cuyo pago cayó en el rango.
+export interface PendienteMasAntigua {
+  consecutivo: string;
+  cliente: string | null;
+  valor_total: number;
+  estado: string;
+  dias: number;
+  dias_habiles: number;
+  fecha_evento: string;
+}
+
+export interface ResumenArea {
+  etiqueta: string;
+  total: number;
+  prom_dias: number;
+  prom_dias_habiles: number;
+  valor_pendiente: number;
+  mas_antiguas: PendienteMasAntigua[];
+}
+
+export interface EtapaTiempo {
+  clave: 'creacion_envio' | 'envio_aprobacion' | 'aprobacion_tramite' | 'tramite_pago' | 'total';
+  etiqueta: string;  // área responsable del tramo (ej. «Financiero»)
+  detalle: string;   // tramo que mide (ej. «Trámite OK → pago registrado»)
+  n: number;
+  prom_dias: number | null;  // null = sin datos en el rango (docs viejos sin campo)
+  mediana_dias: number | null;
+  prom_horas: number | null;
+}
+
+export interface IndicadoresOtrosCostos {
+  generado_en: string;
+  hoy_colombia: string;
+  filtro: { fecha_inicio: string; fecha_fin: string; cliente: string | null };
+  pendientes: Record<'operativo' | 'aprobacion' | 'tramite' | 'pago', ResumenArea>;
+  tiempos: {
+    n_pagadas: number;
+    etapas: EtapaTiempo[];
+    serie_mensual: { periodo: string; n: number; prom_dias_total: number }[];
+  };
+  devoluciones: {
+    con_devolucion: number;
+    eventos_devolucion: number;
+    rechazadas: number;
+    prom_dias_total_con_devolucion: number | null;
+    prom_dias_total_sin_devolucion: number | null;
+    por_rol: { rol: string; eventos: number }[];
+  };
+}
+
+export const obtenerIndicadoresOtrosCostos = async (filtros: {
+  usuario: string;
+  fecha_inicio?: string;
+  fecha_fin?: string;
+  cliente?: string;
+}): Promise<IndicadoresOtrosCostos> => {
+  const params: Record<string, string> = { usuario: filtros.usuario };
+  (['fecha_inicio', 'fecha_fin', 'cliente'] as const).forEach((k) => {
+    if (filtros[k]) params[k] = filtros[k] as string;
+  });
+  const res = await api.get<{ success: boolean; data: IndicadoresOtrosCostos }>(
+    `${BASE_URL}/indicadores`,
+    { params },
+  );
+  return res.data.data;
 };

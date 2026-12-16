@@ -3,8 +3,10 @@
 //
 // Generación del mes siguiente en DOS pasos (la herramienta calcula, la
 // persona decide): 1) DRY-RUN — revisa lo que haría (fechas corridas por
-// domingo/festivo, recortes de fin de mes, omitidas); 2) «Aplicar» crea las
-// entregas (sin duplicar). Regla: mismo día del mes; SÁBADO se despacha.
+// domingo/festivo (sin cruzar de mes: si cruzaría, último día hábil),
+// recortes de fin de mes, omitidas); 2) «Aplicar» crea las
+// entregas (sin duplicar). Regla: mismo día del ANCLA (preservado); SÁBADO
+// se despacha.
 
 import { useCallback, useEffect, useState } from 'react';
 import { format, parseISO } from 'date-fns';
@@ -84,8 +86,10 @@ const ModalGenerarMes: React.FC<Props> = ({ abierto, mesBase, alCerrar }) => {
       <div className="FP-modal FPL-modalGenerar">
         <h3>✨ Generar {resultado ? etiquetaMes(resultado.mes_nuevo) : 'el mes siguiente'}</h3>
         <span className="FP-suave">
-          Desde {etiquetaMes(mesBase)}: mismo día del mes. Si cae domingo o festivo colombiano se corre al
-          siguiente día despachable (los SÁBADOS sí se despachan). Esto es una PREVISUALIZACIÓN: nada se ha guardado.
+          Desde {etiquetaMes(mesBase)}: mismo día del mes (el día «ideal» de cada paciente se conserva aunque
+          un mes lo recorte: un 31 vivido como 30 vuelve al 31). Si cae domingo o festivo colombiano se corre al
+          siguiente día despachable (los SÁBADOS sí se despachan), SIEMPRE DENTRO del mes: si el corrido saldría
+          del mes, queda en el último día hábil. Esto es una PREVISUALIZACIÓN: nada se ha guardado.
         </span>
 
         {cargando ? (

@@ -1259,3 +1259,100 @@ Cambio de backend asociado en `integrappi/README.md` (2026-12-15 — router `/fm
 - **Menú**: hijo `fmc_planeacion` «Planeación de Entregas» bajo FMC en PROGRAMACIÓN (`menuModulos.ts` + `PERFILES_POR_ITEM_FMC`, los 5 perfiles internos). Auditoría reusa `FmcAuditoriaModal` (entidad programacion). Telemetría: `fmc_planeacion_mover`, `fmc_planeacion_generar_mes`, `fmc_planeacion_tope`, `fmc_planeacion_semilla`.
 - **API**: sección «Planeación» en `Funciones/ApiPedidos/apiFmc.ts` (`RAIZ_PL`): `obtenerTableroPlaneacion`, `moverProgramacionPlaneacion`, `obtenerTopesPlaneacion`, `guardarTopePlaneacion`, `generarMesPlaneacion` + tipos `TableroPlaneacion`/`DiaTablero`/`PacienteTablero`/`TopeCedi`/`GenerarMesResultado`.
 - **Deploy backend PRIMERO** (router nuevo; el front nuevo contra backend viejo da 404).
+
+### (2026-12-16) Planeación: drag & drop por LOTE (pregunta cuántos) y semilla solo ADMIN/ANALISTA
+
+- **Mover por cantidad** (`FmcPlaneacionP/index.tsx` + `TableroCalendario`): al soltar un chip ya NO mueve de una — abre un Swal que **pregunta cuántos pacientes mover** (default 1, tope = los disponibles de esa ruta ese día; los avisos de domingo/festivo y de CEDI sobre tope van dentro del mismo diálogo). `1` → `/mover` del paciente arrastrado; `N` → nueva `moverVariosPlaneacion` (`POST /fmc/planeacion/mover-varios`): mueve N pacientes de la MISMA RUTA del día origen (alfabético), reporta omitidas por colisión y advertencias de tope. El drag ahora viaja con `{paciente, fecha}` (el lote necesita el día origen).
+- **Semilla del mes**: botón visible **solo ADMIN/ANALISTA** (`puedeSemilla`, y el backend lo valida en `POST /fmc/planeacion/importar-semilla`); usa `importarSemillaPlaneacion` (endpoint propio, auditoría `origen: "semilla"`). Antes de cargar, consulta `ultimaSemillaPlaneacion` y si ya hay una avisa «la subió X el Y — para ajustar fechas use el tablero» con confirmación para re-cargar. Política: una subida por mes al nacer los datos; pacientes nuevos de mitad de mes se programan con «Planificar por divipola» o el expediente manual.
+
+### (2026-12-16, 2) Paciente nuevo entra solo a su ruta
+
+Cambio de backend en `integrappi/README.md` (2026-12-16, 2): al CREAR un paciente (modal de `/FmcPacientes` o `/PortalFmc`, o el importador Excel) el backend lo agenda automáticamente al **día con menos pacientes de su ruta** (si la ruta se sirve varios días del mes, típicos urbanos). El Swal de «Paciente creado» ahora informa la fecha (`fecha_autoasignada`) o avisa que la ruta aún no tiene días. Sin cambios de UI beyond ese aviso.
+
+### (2026-12-16, 3) Filtro multi-selección de RUTAS en la Planeación
+
+Al lado del selector de CEDI: `componentes/SelectorRutas.tsx` — dropdown con búsqueda y checkboxes (estilo Power BI de IndicadoresTransporte, cierre por clic fuera) que ofrece **las rutas del alcance CEDI actual** (FUNZA filtrado → solo rutas de FUNZA; vacío = TODAS). Se aplica en el acto y resetea al cambiar de CEDI (`rutasSel` + `rutasKey` en las deps del efecto). El backend (`GET /tablero?ruta=R1,R2`) acota gráficos y calendario.
+
+### (2026-12-16, 4) El calendario muestra RUTAS con conteo y se arrastra la RUTA
+
+`TableroCalendario` dejó de listar pacientes individuales: cada día agrupa sus pacientes **por ruta** (`agruparPorRuta`: mayor conteo primero, sin ENTREGADAS) y muestra un chip arrastrable **«RUTA · n»** (color determinístico `hashRuta` — la misma ruta, el mismo color en todo el tablero; tope 6 chips + «+n rutas» con las restantes en el tooltip, que además lista los primeros nombres). Al soltar una ruta en otro día, el Swal pregunta **cuántos pacientes mover** (máx = los que tiene esa ruta ese día) y SIEMPRE va por `mover-varios` (el endpoint individual `/mover` queda en la API pero ya no se usa desde el tablero). El aviso de tope ahora revisa TODOS los CEDIs del día destino (la ruta puede cruzar CEDIs). Ajuste de `soltar(dia, origen: ArrastreRuta)` en `FmcPlaneacionP`. Solo frontend.
+
+### (2026-12-16, 5) Día AMPLIADO: rutas+ciudades a la izquierda, calendario a la derecha
+
+- **El número de cada día del calendario es un botón** (`FPL-diaNum--btn`, cursor zoom-in) que abre `componentes/ModalDiaAmpliado`.
+- **Izquierda**: el día en grande — fecha larga, total, chips por CEDI, aviso domingo/festivo, y por cada RUTA una tarjeta con el chip arrastrable «RUTA · n» + las **CIUDADES que componen la ruta** (`agruparRutasYCiudades`: municipio del catálogo, mayor conteo primero) como chips arrastrables «CIUDAD · n» (borde del color de su ruta; «SIN CIUDAD» agrupa los sin municipio).
+- **Derecha**: calendario compacto del mes — cada día es zona de soltar (contador total, día de origen marcado con borde teal, domingos/festivos sombreados, leyenda). Soltar ahí un grupo dispara el mismo Swal de «¿cuántos pacientes mover?».
+- `ArrastreOrigen` (exportado de TableroCalendario) reemplaza a ArrastreRuta: `{fecha, ruta, municipio, sinMunicipio, disponibles, etiqueta}` («Ruta X» / «CIUDAD (ruta X)»); `soltar` manda al backend ciudad (con `sin_municipio`) o ruta (con `sin_ruta`). CSS `FPL-modalDia` (grid 2 columnas, 1 en móvil).
+
+### (2026-12-16, 6) Fix UI: botón ⤢ de ampliar día VISIBLE en cada celda + botón de ampliar gráfico dentro de la card
+
+- **Botón de ampliar día**: cada celda del calendario tiene ahora un botón ⤢ propio (`.FPL-diaAmpliar`, cursor zoom-in, siempre visible a la derecha del encabezado de la celda, junto al contador) que abre `ModalDiaAmpliado` — antes estaba escondido en el clic del número del día (demasiado discreto); el número volvió a ser texto plano.
+- **Fix del botón ⤢ del gráfico que se salía de la card**: el encabezado (`.FPL-graficoHead`) no truncaba el nombre del CEDI — con nombres largos (BARRANQUILLA) + chips de total/rutas, el flex empujaba el botón fuera. Ahora el `b` trunca con ellipsis (`min-width:0; flex: 0 1 auto`), los chips y el botón son `flex: none`. Solo frontend/CSS.
+
+### (2026-12-16, 7) UX del movimiento: Lottie en curso, Swal sobre el modal y cantidad por defecto = todos
+
+- **Indicador en curso**: mientras dura el movimiento (`moviendo`) se muestra una capa fija con la animación Lottie `AnimationPuntos.json` + «Moviendo pacientes…» (`.FPL-moviendoCapa`, z-index 50000: encima de los modales FP-overlay 9999, debajo del Swal 99999). Aplica tanto al soltar en el calendario principal como desde el día ampliado.
+- **Fix Swal detrás del modal**: el input de «¿cuántos pacientes mover?» quedaba INVISIBLE al arrastrar desde el modal del día ampliado (FP-overlay z-index 9999 > swal2 ~1060). Fix conocido del proyecto: `.swal2-container { z-index: 99999 !important; }` en `FmcPlaneacionP/estilos.css` (mismo de OtrosCostosP).
+- **Cantidad por defecto = TODOS**: el input del Swal ahora arranca en `origen.disponibles` (antes 1) — mover la ruta/ciudad completa es el caso más común; se puede bajar a mano. Solo frontend.
+
+### (2026-12-16, 8) Rediseño UX de la barra superior: tarjeta de filtros + menú «Acciones»
+
+- **Filtros en una tarjeta** (`.FPL-filtrosCard`): grupos etiquetados MES (flechas ‹ ›) · CEDI · RUTAS (con contador de elegidas) + chip del total de entregas del alcance a la derecha; todo alineado por labels mayúsculas pequeñas (`.FPL-filtroGrupo`).
+- **Acciones a la derecha**: solo **«Generar mes siguiente»** queda visible como botón primario; el resto vive en el botón **«⋮ Acciones»** con menú desplegable (`componentes/MenuAcciones.tsx`, cierre por clic fuera, ítems con icono + descripción): Importar semilla del mes (solo ADMIN/ANALISTA), Topes por CEDI, Auditoría y Plantilla Excel. Solo frontend.
+
+- **(ajuste)** «Generar mes siguiente» también entró al menú «⋮ Acciones» (primera opción) — la barra queda con UN solo botón de acciones a la derecha.
+
+### (2026-12-16, 9) Gráficos según cantidad + celdas aplanadas
+
+- **Redistribución de gráficos**: con 1 CEDI filtrado el mini-gráfico ocupa **la mitad del ancho, centrado** (`.FPL-graficos--1`, max-width 50% + margin auto); con 2, mitad y mitad (`.FPL-graficos--2`); de 3 en adelante la grilla auto-fill de siempre.
+- **Celdas aplanadas**: máximo ~2 filas de contenido — `RUTAS_VISIBLES` 6→3 (el chip «+n rutas» lista el resto en tooltip), `.FPL-celda` min-height 92→58px con padding/gaps reducidos, chips 9.5px y `.FPL-chips` con `max-height: 40px` + overflow hidden. El detalle completo sigue en el día ampliado (⤢). Solo frontend.
+
+- **(ajuste)** Domingos y festivos: fondo GRIS TENUE uniforme (`#ececec`, antes beige `#f5f3ee` que podía leerse distinto); leyenda del día ampliado actualizada al mismo tono.
+
+### (2026-12-16, 10) Doble clic amplía el día + descargar planeación (Excel) en Acciones
+
+- **Sin botón ⤢**: el día se amplía con **DOBLE CLIC** en la celda (tooltip en hover; el contador volvió a pegarse a la derecha). CSS `.FPL-diaAmpliar` eliminado.
+- **«Descargar planeación (Excel)»** en el menú ⋮ Acciones (primera opción): genera EN EL CLIENTE con `xlsx` (import dinámico, patrón DashboardCliente) dos hojas — **Detalle** (una fila por entrega: Fecha, Día, No despachable, CEDI, Ruta, Ciudad, Cédula como texto `="..."`, Nombre, Estado, Nota) y **Resumen por día** (totales por CEDI en columnas en el orden fijo de `ordenarCedis` + columna «Sobre tope»). Respeta mes y filtros aplicados (CEDI/rutas en el nombre del archivo). Telemetría `fmc_planeacion_exportar`. Solo frontend, sin endpoint nuevo.
+
+### (2026-12-16, 11) Sellos diagonales FESTIVO/DOMINGO + fuera el chip de total
+
+- **Sello diagonal**: los festivos llevan «FESTIVO» y los domingos «DOMINGO» cruzando la celda en diagonal (`.FPL-sello`, rotado -22°, banda translúcida ámbar para festivo / gris para domingo, DETRÁS del contenido — `z-index` 0 vs 1 del header/chips, `pointer-events: none`). Si un día es ambos, gana FESTIVO.
+- **Fuera el chip «N entregas»** de la tarjeta de filtros (`.FPL-totalMes` eliminado). Solo frontend.
+
+- **(ajuste)** Migas de filtros aplicados (patrón FP-migas): chip «🏢 CEDI: …» y un chip «🛣 Ruta: …» por cada ruta elegida, cada uno con ✕ que lo quita y re-consulta + «Limpiar todo». Visibles solo cuando hay filtros.
+
+### (2026-12-16, 12) Niveles de acceso en la Planeación
+
+Backend en `integrappi/README.md` (2026-12-16, 12): OPERATIVO/CONTROL = **visualizadores** (tablero + filtros + doble clic para ver el día + Descargar Excel y Auditoría; sin drag & drop — `soloLectura` en TableroCalendario/ModalDiaAmpliado — y sin Generar/Topes/Semilla/Plantilla en el menú ⋮); COORDINADOR igual que ANALISTA (todo, incluida la semilla); ADMIN igual. Hint superior distinto por nivel.
+
+- **(ajuste)** Hoja «Detalle» del Excel de planeación con la ficha completa del paciente (Sede/Dirección/Celular/Divipola nuevas en `PacienteTablero` vía tablero) y **Fecha despacho en DD/MM/AAAA** (`fmtFecha`), columnas reordenadas paciente-primero.
+
+- **(ajuste)** Excel de planeación simplificado a UNA hoja «Planeación»: fuera las columnas «Día» y «No despachable» y la hoja «Resumen por día»; Cédula como texto plano (el truco `="…"` era para CSV y quedaba literal).
+
+### (2026-12-16, 13) NUEVO — `/IndicadoresOtrosCostos` (submódulo de indicadores de Otros Costos)
+
+Item `oc_indicadores` del grupo OTROS COSTOS del hub (FINANCIERO lo hereda por GRUPOS_FINANCIERO; VISUALIZADOR no lo ve). Backend en `integrappi/README.md` (2026-12-16, 14). API: `obtenerIndicadoresOtrosCostos` + tipos `IndicadoresOtrosCostos`/`ResumenArea`/`EtapaTiempo` en `Funciones/ApiPedidos/otrosCostos.tsx`. Guard de cookies con los 7 perfiles del módulo; `HeaderModulo` SIN enlaces de navegación (para moverse está el menú lateral del hub); `app/IndicadoresOtrosCostos/page.tsx` con `ssr:false` (recharts).
+
+- **Filtros**: rango de fechas (default 90 días) + cliente; los pendientes son la foto de hoy y NO dependen del rango (se comunica con badges «Foto de hoy» vs «n pagadas · rango», no con letra pequeña).
+- **Pendientes por área**: 4 tarjetas clicables (cifra protagonista + espera promedio + valor pendiente, color por área) que al seleccionarse filtran la tabla de «más antiguas»; tabs de área sincronizados.
+- **Tiempos**: barras horizontales por tramo (la etapa más lenta en rojo) + línea mensual del ciclo; **cuellos**: etapa/área crítica, KPIs de rework y ciclo con vs sin devolución.
+
+### (2026-12-16, 14) Rediseño UX del tablero de indicadores OC
+
+Hoja de estilos PROPIA `IOC-*` (deja de importar los css de OtrosCostosP/IndicadoresChrome; la identidad la pone HeaderModulo) — SaaS minimalista: fondo gris claro, cards blancas con borde sutil, radios 8-12, rem/% + `clamp()` (estable al zoom), breakpoints por capacidad de columna (1280/1100/720). Cambios sobre la versión anterior:
+
+- **Resumen ejecutivo** de 4 tiles: total pendientes, valor pendiente, ciclo promedio y área con mayor espera — volumen (acento pizarra) vs tiempo (acento ámbar) visualmente diferenciados.
+- **Barra de filtros sticky** con atajos **30 días / 90 días / Mes actual** (estado activo detectado automáticamente) y nota de qué depende del rango.
+- **Skeleton loaders** (shimmer CSS) en la primera carga y estado `refrescando` (opacidad, sin remontar) en refetches; tooltips formateados `es-CO`; animaciones discretas (700ms).
+- **Tabla de más antiguas**: ordenable por antigüedad/hábiles/valor (`aria-sort`), dinero a la derecha, antigüedad RELATIVA (barra proporcional del área, sin umbrales arbitrarios), encabezado sticky, enlaces a `/OtrosCostos`.
+- Se ELIMINÓ el gráfico redundante de «cola por área» (las tarjetas ya muestran la cifra). Pago pasó de `#eda100` a `#c98a00` (contraste WCAG con texto blanco).
+
+### (2026-12-16, 15) Bandeja `/OtrosCostos`: columna «Área» + filtro por área
+
+- **Columna nueva «Área»** (entre Estado y Creado por): el responsable actual con punto de color — Operativo / Coordinador · Control / Analista / Financiero; «—» en terminales (pagada/rechazada/anulada). Respeta la devolución dirigida (`devolucion_info.etapa === 'tramite'` → Analista). En el modal de detalle quedó la línea «En manos de…» con la acción que le toca.
+- **El filtro «Estado» fue reemplazado por «Área»** (dropdown Todas / Operativo / Coordinador · Control / Analista / Financiero) — también aplica al Excel. `FiltrosListado.area` en la API; backend en `integrappi/README.md` (2026-12-16, 15).
+- ⚠️ El Excel abre **una fila por concepto de costo** (histórico del módulo): 105 solicitudes del área pago = 167 filas — no es divergencia con el tablero (que cuenta solicitudes).
+
+### (2026-12-16, 16) Indicadores OC: el gráfico de duración nombra el ÁREA
+
+«Duración promedio por área» (antes «por tramo»): las barras dicen **Operativo / Aprobación / Trámite Vulcano / Pago** — los mismos nombres de las tarjetas de pendientes y los tabs (no el tramo técnico «Trámite → Pago»). El tooltip y la nota del cuello muestran el `detalle`: el tramo que mide y quién lo ejecuta (ej. «Trámite OK → pago registrado (lo registra Financiero)»). El tile del resumen y la sección «Cuellos» usan el mismo vocabulario («área más lenta del ciclo»). Backend en `integrappi/README.md` (2026-12-16, 17).

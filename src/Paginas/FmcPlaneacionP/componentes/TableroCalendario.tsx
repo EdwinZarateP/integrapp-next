@@ -1,33 +1,66 @@
 'use client';
 // src/Paginas/FmcPlaneacionP/componentes/TableroCalendario.tsx
 //
-// Calendario mensual del tablero: cada celda-día es una ZONA DE SOLTAR y cada
-// paciente un chip ARRASTRABLE (drag & drop HTML5 nativo, patrón
-// DisenoServicio — el payload viaja en el estado React, no en dataTransfer).
-// Los chips van coloreados por RUTA y colapsados («+n») para que días con
-// muchos pacientes no revienten la grilla.
+// Calendario mensual del tablero: cada día muestra sus RUTAS con cuántos
+// pacientes tiene (chip «RUTA · n», color determinístico por ruta). La RUTA
+// es lo que se arrastra (drag & drop HTML5 nativo, patrón DisenoServicio):
+// al soltarla en otro día, la página pregunta CUÁNTOS pacientes mover.
 
 import { useState } from 'react';
-import type { DiaTablero, PacienteTablero, TableroPlaneacion } from '@/Funciones/ApiPedidos/apiFmc';
+import type { DiaTablero, TableroPlaneacion } from '@/Funciones/ApiPedidos/apiFmc';
 import { hashRuta } from './rutas';
 import { nombreCedi } from './cedis';
 import '../../FmcPacientesP/estilos.css';
 import '../estilos.css';
 
+/** Lo que viaja en el arrastre: el grupo elegido (RUTA o CIUDAD), su día de
+ *  origen y cuántos pacientes movibles tiene ahí (para el tope del
+ *  «¿cuántos?»). municipio sinMunicipio=true = el grupo «SIN CIUDAD». */
+export type ArrastreOrigen = {
+  fecha: string;
+  ruta: string;
+  municipio: string;
+  sinMunicipio: boolean;
+  disponibles: number;
+  etiqueta: string;   // «Ruta R1 NORTE» / «MOSQUERA (R1 NORTE)»
+};
+
 type Props = {
   tablero: TableroPlaneacion | null;
   cargando: boolean;
   moviendo: boolean;
+  /** Visualizadores (OPERATIVO/CONTROL): chips sin drag ni drop. */
+  soloLectura?: boolean;
   fechaResaltada?: string | null;
-  onSoltar: (dia: DiaTablero, paciente: PacienteTablero) => void;
+  onSoltar: (dia: DiaTablero, origen: ArrastreOrigen) => void;
+  onAbrirDia: (fecha: string) => void;
   onQuitarResalte: () => void;
 };
 
 const DIAS_CABECERA = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
-const CHIPS_VISIBLES = 6;
+/** Máx rutas visibles por celda: con el chip «+n rutas» llenan ~2 filas —
+ *  más genera ruido visual; el detalle vive en el día ampliado (⤢). */
+const RUTAS_VISIBLES = 3;
 
-const TableroCalendario: React.FC<Props> = ({ tablero, cargando, moviendo, fechaResaltada, onSoltar, onQuitarResalte }) => {
-  const [arrastrando, setArrastrando] = useState<PacienteTablero | null>(null);
+type RutaDia = { ruta: string; n: number; nombres: string[] };
+
+/** Agrupa los pacientes del día por ruta (mayor conteo primero, luego
+ *  alfabético) — cada grupo es un chip arrastrable. */
+const agruparPorRuta = (pacientes: { nombre: string; ruta: string; estado: string }[]): RutaDia[] => {
+  const mapa = new Map<string, RutaDia>();
+  for (const p of pacientes) {
+    if (p.estado === 'ENTREGADA') continue;   // las entregadas no se mueven
+    const clave = p.ruta?.trim() || 'SIN RUTA';
+    const g = mapa.get(clave) || { ruta: clave, n: 0, nombres: [] };
+    g.n += 1;
+    if (g.nombres.length < 8) g.nombres.push(p.nombre?.trim() || 'Sin nombre');
+    mapa.set(clave, g);
+  }
+  return [...mapa.values()].sort((a, b) => b.n - a.n || a.ruta.localeCompare(b.ruta));
+};
+
+const TableroCalendario: React.FC<Props> = ({ tablero, cargando, moviendo, soloLectura = false, fechaResaltada, onSoltar, onAbrirDia, onQuitarResalte }) => {
+  const [arrastrando, setArrastrando] = useState<ArrastreOrigen | null>(null);
   const [sobreFecha, setSobreFecha] = useState<string | null>(null);
 
   if (cargando) return <div className="FP-cargando">Cargando el tablero…</div>;
@@ -57,6 +90,7 @@ const TableroCalendario: React.FC<Props> = ({ tablero, cargando, moviendo, fecha
           const num = Number(dia.fecha.slice(8, 10));
           const noDespachable = dia.domingo || dia.festivo;
           const excede = excedeTope(dia);
+          const rutasDia = agruparPorRuta(dia.pacientes);
           return (
             <div
               key={dia.fecha}
@@ -64,17 +98,22 @@ const TableroCalendario: React.FC<Props> = ({ tablero, cargando, moviendo, fecha
                 'FPL-celda',
                 noDespachable ? 'FPL-celda--noDespachable' : '',
                 fechaResaltada === dia.fecha ? 'FPL-celda--resaltada' : '',
-                sobreFecha === dia.fecha && arrastrando && arrastrando.id !== undefined ? 'FPL-celda--sobre' : '',
+                sobreFecha === dia.fecha && arrastrando ? 'FPL-celda--sobre' : '',
               ].join(' ')}
-              onDragOver={e => { if (arrastrando) { e.preventDefault(); setSobreFecha(dia.fecha); } }}
+              onDragOver={e => { if (!soloLectura && arrastrando) { e.preventDefault(); setSobreFecha(dia.fecha); } }}
               onDragLeave={() => setSobreFecha(f => (f === dia.fecha ? null : f))}
               onDrop={e => {
                 e.preventDefault();
                 setSobreFecha(null);
-                if (arrastrando) { onSoltar(dia, arrastrando); setArrastrando(null); }
+                if (!soloLectura && arrastrando) { onSoltar(dia, arrastrando); setArrastrando(null); }
               }}
               onClick={() => fechaResaltada === dia.fecha && onQuitarResalte()}
+              onDoubleClick={e => { e.stopPropagation(); onAbrirDia(dia.fecha); }}
+              title="Doble clic: ampliar el día (rutas, ciudades y calendario para soltar)"
             >
+              {/* Sello diagonal de días no despachables (2026-12-16). */}
+              {dia.festivo && <span className="FPL-sello FPL-sello--festivo">FESTIVO</span>}
+              {dia.domingo && !dia.festivo && <span className="FPL-sello FPL-sello--domingo">DOMINGO</span>}
               <div className="FPL-celdaHead">
                 <span className="FPL-diaNum">{num}</span>
                 {noDespachable && (
@@ -90,23 +129,25 @@ const TableroCalendario: React.FC<Props> = ({ tablero, cargando, moviendo, fecha
                 )}
               </div>
               <div className="FPL-chips">
-                {dia.pacientes.slice(0, CHIPS_VISIBLES).map(p => (
+                {rutasDia.slice(0, RUTAS_VISIBLES).map(r => (
                   <span
-                    key={p.id}
-                    className={`FP-chip FPL-chip FPL-chip--ruta-${hashRuta(p.ruta)}`
-                      + (arrastrando?.id === p.id ? ' FPL-chip--arrastrando' : '')
-                      + (p.estado === 'ENTREGADA' ? ' FPL-chip--entregada' : '')}
-                    draggable
-                    onDragStart={() => setArrastrando(p)}
+                    key={r.ruta}
+                    className={`FP-chip FPL-chip FPL-chip--ruta-${hashRuta(r.ruta)}`
+                      + (arrastrando?.ruta === r.ruta && arrastrando?.fecha === dia.fecha ? ' FPL-chip--arrastrando' : '')}
+                    draggable={!soloLectura}
+                    onDragStart={() => { if (!soloLectura) setArrastrando({
+                      fecha: dia.fecha, ruta: r.ruta, municipio: '', sinMunicipio: false,
+                      disponibles: r.n, etiqueta: `Ruta ${r.ruta}`,
+                    }); }}
                     onDragEnd={() => setArrastrando(null)}
-                    title={`${p.nombre || 'Sin nombre'} · ${p.cedula} · ${p.ruta || 'sin ruta'} · ${nombreCedi(p.cedi)}${p.estado === 'ENTREGADA' ? ' · ENTREGADA (no se mueve)' : ''}`}
+                    title={`${r.ruta} · ${r.n} paciente${r.n === 1 ? '' : 's'} este día\nArrastre para mover a otro día:\n${r.nombres.join(', ')}${r.n > r.nombres.length ? ` …(+${r.n - r.nombres.length})` : ''}`}
                   >
-                    {p.nombre ? p.nombre.split(' ')[0] : p.cedula.slice(-4)}
+                    {r.ruta} · {r.n}
                   </span>
                 ))}
-                {dia.pacientes.length > CHIPS_VISIBLES && (
-                  <span className="FPL-chip FPL-chip--mas" title={`${dia.pacientes.length - CHIPS_VISIBLES} pacientes más`}>
-                    +{dia.pacientes.length - CHIPS_VISIBLES}
+                {rutasDia.length > RUTAS_VISIBLES && (
+                  <span className="FPL-chip FPL-chip--mas" title={`${rutasDia.length - RUTAS_VISIBLES} rutas más: ${rutasDia.slice(RUTAS_VISIBLES).map(r => r.ruta).join(', ')}`}>
+                    +{rutasDia.length - RUTAS_VISIBLES} rutas
                   </span>
                 )}
               </div>

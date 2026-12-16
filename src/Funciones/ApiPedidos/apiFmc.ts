@@ -106,7 +106,7 @@ export const obtenerPacienteFmc = async (cedula: string) => {
 
 export const crearPacienteFmc = async (paciente: PacienteFmcData) => {
   const { data } = await api.post(`${RAIZ}/crear`, paciente);
-  return data as { mensaje: string; paciente: PacienteFmc };
+  return data as { mensaje: string; fecha_autoasignada?: string | null; paciente: PacienteFmc };
 };
 
 export const editarPacienteFmc = async (cedula: string, paciente: PacienteFmcData) => {
@@ -269,8 +269,13 @@ export type PacienteTablero = {
   id: number;
   cedula: string;
   nombre: string;
+  sede: string;        // datos propios del paciente (para el Excel de planeación)
+  direccion: string;
+  divipola: string;
+  celular: string;
   ruta: string;
   cedi: string;
+  municipio: string;   // ciudad del catálogo (para el día ampliado)
   estado: string;
   nota: string;
 };
@@ -289,6 +294,7 @@ export type TableroPlaneacion = {
   mes: string;               // YYYY-MM
   cedi_filtro: string;
   cedis: string[];
+  rutas: string[];           // rutas del alcance CEDI (para el dropdown)
   topes: Record<string, number>;
   festivos: string[];
   total_mes: number;
@@ -300,6 +306,11 @@ export type TopeCedi = {
   tope: number;
   actualizado_por: string;
   actualizado_en: string;
+  // (2026-12-16) Topes por mes: 'GEN' (general, heredado por todos los meses)
+  // o 'YYYY-MM' (propio del mes, pisa al general).
+  mes?: string;
+  fuente?: 'mes' | 'general' | 'ninguna';
+  tope_general?: number | null;
 };
 
 export type GenerarMesResultado = {
@@ -318,8 +329,10 @@ export type GenerarMesResultado = {
   omitidas: { cedula: string; fecha_actual: string; fecha_nueva: string; motivo: string }[];
 };
 
-export const obtenerTableroPlaneacion = async (mes: string, cedi = '') => {
-  const { data } = await api.get(`${RAIZ_PL}/tablero`, { params: { mes, ...(cedi ? { cedi } : {}) } });
+export const obtenerTableroPlaneacion = async (mes: string, cedi = '', rutas: string[] = []) => {
+  const { data } = await api.get(`${RAIZ_PL}/tablero`, {
+    params: { mes, ...(cedi ? { cedi } : {}), ...(rutas.length ? { ruta: rutas.join(',') } : {}) },
+  });
   return data as TableroPlaneacion;
 };
 
@@ -328,12 +341,52 @@ export const moverProgramacionPlaneacion = async (body: { id: number; fecha_nuev
   return data as { mensaje: string; programacion: ProgramacionFmc; advertencia?: string };
 };
 
-export const obtenerTopesPlaneacion = async () => {
-  const { data } = await api.get(`${RAIZ_PL}/topes`);
-  return data as { items: TopeCedi[] };
+/** (2026-12-16) Mover en LOTE: arrastra la persona un chip (RUTA o CIUDAD),
+ *  el sistema pregunta CUÁNTOS mover y se mueven esa cantidad del grupo. */
+export const moverVariosPlaneacion = async (body: {
+  fecha_origen: string;
+  fecha_destino: string;
+  ruta?: string;
+  municipio?: string;
+  sin_ruta?: boolean;
+  sin_municipio?: boolean;
+  cantidad: number;
+}) => {
+  const { data } = await api.post(`${RAIZ_PL}/mover-varios`, body);
+  return data as {
+    mensaje: string; movidas: number; disponibles: number; omitidas_colision: number;
+    detalle: { cedula: string; nombre: string; ruta: string }[];
+    advertencias: string[];
+  };
 };
 
-export const guardarTopePlaneacion = async (body: { cedi: string; tope: number }) => {
+/** (2026-12-16) Semilla del mes — solo ADMIN/ANALISTA (valida el backend). */
+export const importarSemillaPlaneacion = async (archivo: File) => {
+  const form = new FormData();
+  form.append('archivo', archivo);
+  const { data } = await api.post(`${RAIZ_PL}/importar-semilla`, form,
+    { headers: { 'Content-Type': 'multipart/form-data' } });
+  return data as {
+    mensaje: string;
+    procesadas: { fila: number; cedula: string; fecha: string; accion: string }[];
+    errores: { fila: number; cedula: string; detalle: string }[];
+  };
+};
+
+/** Última semilla cargada (para avisar antes de una re-carga). */
+export const ultimaSemillaPlaneacion = async () => {
+  const { data } = await api.get(`${RAIZ_PL}/ultima-semilla`);
+  return data as { encontrada: boolean; fecha?: string; actor?: string; archivo?: string };
+};
+
+/** (2026-12-16) Con `mes` (YYYY-MM) devuelve los topes EFECTIVOS de ese mes:
+ * el tope propio del mes pisa al general ('GEN'). */
+export const obtenerTopesPlaneacion = async (mes?: string) => {
+  const { data } = await api.get(`${RAIZ_PL}/topes`, { params: mes ? { mes } : {} });
+  return data as { mes?: string; items: TopeCedi[] };
+};
+
+export const guardarTopePlaneacion = async (body: { cedi: string; tope: number; mes?: string }) => {
   const { data } = await api.put(`${RAIZ_PL}/topes`, body);
   return data as { mensaje: string; tope: TopeCedi };
 };

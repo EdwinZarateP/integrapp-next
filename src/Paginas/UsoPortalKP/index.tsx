@@ -36,6 +36,9 @@ type PorUsuario = {
   dias_activos: number;
   ultima_conexion?: string | null;
   por_evento: Record<string, number>;
+  // (2026-12-16) Detalle de cada conexión: días con la cantidad de eventos
+  // de ese día, la más reciente primero (tira de la tabla de usuarios).
+  por_dia?: { fecha: string; eventos: number }[];
 };
 type ResumenTlm = {
   kpi: { eventos_total: number; usuarios_unicos: number; sesiones_unicas: number; dias_activos: number };
@@ -44,6 +47,9 @@ type ResumenTlm = {
   por_evento: { evento: string; total: number }[];
   por_pestana: { pestana: string; total: number }[];
   por_cliente: { cliente_id: string; eventos: number; usuarios: number }[];
+  // (2026-12-16) Usuarios únicos por día y perfil (backend 2026-11-27) —
+  // alimenta el desglose clientes vs internos del gráfico por día.
+  por_dia_perfil?: { fecha: string; por_perfil: Record<string, number> }[];
 };
 
 const ETIQUETAS_EVENTO: Record<string, string> = {
@@ -58,6 +64,36 @@ const ETIQUETAS_PESTANA: Record<string, string> = {
   operacion: 'Operación',
   trazabilidad: 'Trazabilidad',
 };
+
+// (2026-12-16) Gráfico «Usuarios únicos por día»: 2 segmentos apilados —
+// clientes externos (verde de marca) vs demás perfiles (azul). Par validado
+// con el validator de paletas (CVD ΔE 25 protan · contraste ≥3:1 sobre blanco).
+const COLOR_CLIENTES = '#349f4a';
+const COLOR_INTERNOS = '#2a78d6';
+
+type DiaActividad = {
+  fecha: string;
+  eventos: number;
+  cli: number | null; // null = backend sin desglose por perfil (viejo): barra única
+  int: number;
+  total: number;
+};
+
+// Une por_dia con por_dia_perfil: clientes = perfil CLIENTE, internos = resto
+// (mismo criterio del filtro de audiencia del backend, SIN PERFIL incluido).
+const actividadPorDia = (datos: ResumenTlm): DiaActividad[] => {
+  const perfiles = new Map((datos.por_dia_perfil ?? []).map(p => [p.fecha, p.por_perfil]));
+  return (datos.por_dia ?? []).map(d => {
+    const per = perfiles.get(d.fecha);
+    if (!per) return { fecha: d.fecha, eventos: d.eventos, cli: null, int: d.usuarios, total: d.usuarios };
+    const cli = per['CLIENTE'] ?? 0;
+    const int = Object.entries(per).reduce((s, [k, v]) => (k === 'CLIENTE' ? s : s + v), 0);
+    return { fecha: d.fecha, eventos: d.eventos, cli, int, total: cli + int };
+  });
+};
+
+// Intensidad de la celda de la tira de conexiones (rampa secuencial del verde).
+const nivelDia = (n: number) => (n >= 20 ? 'UP-celDia--alto' : n >= 5 ? 'UP-celDia--medio' : 'UP-celDia--bajo');
 
 const hoyStr = () => {
   const d = new Date(Date.now() - 5 * 3600 * 1000); // hora Colombia (UTC−5)
@@ -188,13 +224,16 @@ export default function UsoPortalKP() {
       'Perfil': u.perfil || '',
       'Eventos': u.eventos,
       'Días activos': u.dias_activos,
+      // (2026-12-16) Detalle de cada conexión (la más reciente primero).
+      'Días de conexión': (u.por_dia || []).map(x => fmtFechaLarga(x.fecha)).join(' · '),
       'Última conexión': fmtHora(u.ultima_conexion),
       ...Object.fromEntries(Object.entries(u.por_evento || {}).map(([k, v]) => [ETIQUETAS_EVENTO[k] || k, v])),
     }));
-    const hojaDia = datos.por_dia.map(d => ({
+    const hojaDia = actividadPorDia(datos).map(d => ({
       'Fecha': fmtFechaLarga(d.fecha),
+      'Usuarios únicos': d.total,
+      ...(d.cli !== null ? { 'Clientes (externos)': d.cli, 'Internos': d.int } : { 'Usuarios': d.total }),
       'Eventos': d.eventos,
-      'Usuarios': d.usuarios,
     }));
     const hojaEventos = [
       ...datos.por_evento.map(e => ({ 'Métrica': ETIQUETAS_EVENTO[e.evento] || e.evento, 'Total': e.total })),
@@ -220,7 +259,19 @@ export default function UsoPortalKP() {
     );
   }
 
-  const maxDia = Math.max(1, ...(datos?.por_dia.map(d => d.eventos) ?? [1]));
+  // (2026-12-16) Gráfico por día: usuarios únicos con desglose clientes vs
+  // internos (por_dia_perfil del backend; sin él, barra única sin desglose).
+  const actividad = datos ? actividadPorDia(datos) : [];
+  const maxUsu = Math.max(1, ...actividad.map(d => d.total));
+
+  // (2026-12-16) Días del rango consultado (una celda por día en la tira de
+  // conexiones de cada usuario). Colombia no tiene DST: el salto de 86400s es estable.
+  const diasRango: string[] = [];
+  if (datos) {
+    for (let t = new Date(`${desde}T00:00:00`).getTime(); t <= new Date(`${hasta}T00:00:00`).getTime(); t += 86400000) {
+      diasRango.push(new Date(t).toISOString().slice(0, 10));
+    }
+  }
 
   // Tabla de usuarios: de la última conexión MÁS RECIENTE a la más antigua
   // (el backend la trae por eventos; el orden de actividad es el que interesa
@@ -368,29 +419,60 @@ export default function UsoPortalKP() {
               </div>
             </div>
 
-            {/* Actividad por día — una sola serie (columnas), sin leyenda */}
+            {/* Usuarios únicos por día — apilado clientes (externos) vs internos
+                (2026-12-16): antes contaba eventos, que no deja ver CUÁNTA
+                GENTE distinta entró cada día ni de qué audiencia. */}
             <section className="UP-card">
-              <h2 className="UP-cardTitulo">Actividad por día</h2>
-              {datos.por_dia.length === 0 ? (
+              <h2 className="UP-cardTitulo">Usuarios únicos por día</h2>
+              {actividad.length === 0 ? (
                 <p className="UP-vacio">Sin eventos en el rango seleccionado.</p>
               ) : (
-                <div className="UP-barras" role="img" aria-label={`Eventos por día entre ${fmtFechaLarga(desde)} y ${fmtFechaLarga(hasta)}`}>
-                  {datos.por_dia.map(d => (
-                    <div key={d.fecha} className="UP-barraCol" tabIndex={0}>
-                      <span className="UP-barraValor">{num(d.eventos)}</span>
-                      <div
-                        className="UP-barra"
-                        style={{ height: `${Math.max(3, (d.eventos / maxDia) * 100)}%` }}
-                        aria-hidden="true"
-                      />
-                      <span className="UP-barraFecha">{fmtFecha(d.fecha)}</span>
-                      <span className="UP-tooltip">
-                        <strong>{fmtFechaLarga(d.fecha)}</strong>
-                        {num(d.eventos)} eventos · {num(d.usuarios)} {d.usuarios === 1 ? 'usuario' : 'usuarios'}
-                      </span>
+                <>
+                  {datos.por_dia_perfil && (
+                    <div className="UP-leyenda">
+                      <span><i style={{ background: COLOR_CLIENTES }} /> Clientes (externos)</span>
+                      <span><i style={{ background: COLOR_INTERNOS }} /> Internos (demás perfiles)</span>
                     </div>
-                  ))}
-                </div>
+                  )}
+                  <div
+                    className="UP-barras"
+                    role="img"
+                    aria-label={`Usuarios únicos por día entre ${fmtFechaLarga(desde)} y ${fmtFechaLarga(hasta)}: clientes externos e internos`}
+                  >
+                    {actividad.map(d => {
+                      const soloInternos = (d.cli ?? 0) === 0;
+                      return (
+                        <div key={d.fecha} className="UP-barraCol" tabIndex={0}>
+                          <span className="UP-barraValor">{num(d.total)}</span>
+                          <div className="UP-barraStack" aria-hidden="true">
+                            {(d.cli ?? 0) > 0 && (
+                              <div
+                                className="UP-seg UP-seg--clientes UP-seg--tope"
+                                style={{ height: `${Math.max(4, (d.cli! / maxUsu) * 100)}%` }}
+                              />
+                            )}
+                            {d.int > 0 && (
+                              <div
+                                className={`UP-seg UP-seg--internos${soloInternos ? ' UP-seg--tope' : ''}`}
+                                style={{ height: `${Math.max(4, (d.int / maxUsu) * 100)}%` }}
+                              />
+                            )}
+                          </div>
+                          <span className="UP-barraFecha">{fmtFecha(d.fecha)}</span>
+                          <span className="UP-tooltip">
+                            <strong>{fmtFechaLarga(d.fecha)}</strong>
+                            {num(d.total)} {d.total === 1 ? 'usuario' : 'usuarios'}
+                            {d.cli !== null
+                              ? ` (${num(d.cli)} ${d.cli === 1 ? 'cliente' : 'clientes'} · ${num(d.int)} ${d.int === 1 ? 'interno' : 'internos'})`
+                              : ''}
+                            <br />
+                            {num(d.eventos)} eventos
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
               )}
             </section>
 
@@ -407,26 +489,50 @@ export default function UsoPortalKP() {
                         <th>Nombre</th>
                         <th>Perfil</th>
                         <th className="UP-num">Días activos</th>
+                        <th className="UP-thTira" title="Una celda por día del rango consultado: verde si entró (más oscuro = más eventos)">Conexiones por día</th>
                         <th className="UP-num">Eventos</th>
                         <th>Detalle</th>
                         <th>Última conexión</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {usuariosRecientes.map(u => (
-                        <tr key={u.usuario} className="UP-filaUsu" onClick={() => enfocarUsuario(u)} title="Clic: ver solo este usuario">
-                          <td>{u.nombre || '—'}</td>
-                          <td><span className={`UP-badge UP-badge--${(u.perfil || 'desconocido').toLowerCase()}`}>{u.perfil || '—'}</span></td>
-                          <td className="UP-num">{num(u.dias_activos)}</td>
-                          <td className="UP-num">{num(u.eventos)}</td>
-                          <td className="UP-detalleEventos">
-                            {Object.entries(u.por_evento || {}).map(([ev, n]) => (
-                              <span key={ev} className="UP-chip">{ETIQUETAS_EVENTO[ev] || ev}: {num(n)}</span>
-                            ))}
-                          </td>
-                          <td>{fmtHora(u.ultima_conexion)}</td>
-                        </tr>
-                      ))}
+                      {usuariosRecientes.map(u => {
+                        // Fecha → eventos de ese día para ESTE usuario.
+                        const diasUsu = new Map((u.por_dia || []).map(x => [x.fecha, x.eventos] as const));
+                        return (
+                          <tr key={u.usuario} className="UP-filaUsu" onClick={() => enfocarUsuario(u)} title="Clic: ver solo este usuario">
+                            <td>{u.nombre || '—'}</td>
+                            <td><span className={`UP-badge UP-badge--${(u.perfil || 'desconocido').toLowerCase()}`}>{u.perfil || '—'}</span></td>
+                            <td className="UP-num">{num(u.dias_activos)}</td>
+                            <td className="UP-tiraTd">
+                              <div
+                                className="UP-tira"
+                                role="img"
+                                aria-label={`${u.dias_activos} días con conexión entre ${fmtFechaLarga(desde)} y ${fmtFechaLarga(hasta)}`}
+                              >
+                                {diasRango.map((f, i) => {
+                                  const n = diasUsu.get(f);
+                                  const mesNuevo = i > 0 && f.slice(5, 7) !== diasRango[i - 1].slice(5, 7);
+                                  return (
+                                    <span
+                                      key={f}
+                                      className={`UP-celDia${n ? ` ${nivelDia(n)}` : ''}${mesNuevo ? ' UP-celDia--mes' : ''}`}
+                                      title={`${fmtFechaLarga(f)}${n ? ` · ${num(n)} eventos` : ' · sin conexión'}`}
+                                    />
+                                  );
+                                })}
+                              </div>
+                            </td>
+                            <td className="UP-num">{num(u.eventos)}</td>
+                            <td className="UP-detalleEventos">
+                              {Object.entries(u.por_evento || {}).map(([ev, n]) => (
+                                <span key={ev} className="UP-chip">{ETIQUETAS_EVENTO[ev] || ev}: {num(n)}</span>
+                              ))}
+                            </td>
+                            <td>{fmtHora(u.ultima_conexion)}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

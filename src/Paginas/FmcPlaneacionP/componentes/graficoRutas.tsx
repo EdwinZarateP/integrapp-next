@@ -21,6 +21,16 @@ export type DatoRutaDia = {
   [ruta: string]: string | number | boolean;
 };
 
+/** Escala fija de 50 en el eje Y (2026-12-16, pedido del usuario): techo del
+ *  dominio redondeado al múltiplo de 50 superior + ticks cada 50 — cada raya
+ *  horizontal de la cuadrícula marca 50 pacientes. */
+export const escalaCincuenta = (max: number) => {
+  const techo = Math.ceil(max / 50) * 50;
+  const ticks: number[] = [];
+  for (let v = 0; v <= techo; v += 50) ticks.push(v);
+  return { techo, ticks };
+};
+
 /** Une los días del mes con el conteo por ruta del CEDI (clave = nombre de
  *  ruta). Devuelve también la lista de rutas y el color determinístico de
  *  cada una dentro del gráfico. */

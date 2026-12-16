@@ -37,9 +37,9 @@ const LoginUsuario: React.FC = () => {
       // CLIENTE (2026-10-29) es cliente externo de indicadores: solo ve su
       // portal «Mis Indicadores» con los clientes que tiene asignados.
       if (perfilCookie === 'CLIENTE') { router.replace('/indicadores/mis-clientes'); return; }
-      // CLIENTE_FMC (2026-12-14): cliente Fresenius Medical Care → directo a
-      // su portal de pacientes y programación de entregas.
-      if (perfilCookie === 'CLIENTE_FMC') { router.replace('/PortalFmc'); return; }
+      // (2026-12-16) CLIENTE_FMC ya no aterriza directo en /PortalFmc: pasa
+      // por el hub /Modulos (menú restringido al grupo FMC) para que también
+      // pueda entrar a la Planeación de Entregas como visualizador.
       // PADRINO (2026-10-15): su único módulo es Seguridad — vuelve directo a
       // /revision, sin pasar por la pantalla de módulos.
       if (perfilCookie === 'PADRINO') { router.replace('/revision'); return; }
@@ -140,13 +140,10 @@ const LoginUsuario: React.FC = () => {
         return;
       }
 
-      // CLIENTE_FMC (2026-12-14): cliente Fresenius Medical Care → micro-portal
-      // de pacientes (tabla editable + programación de entregas en consulta).
-      // Sin cookies de portal clásico: su única pantalla es /PortalFmc.
-      if (perfilUpper === 'CLIENTE_FMC') {
-        setTimeout(() => router.replace('/PortalFmc'), 200);
-        return;
-      }
+      // (2026-12-16) CLIENTE_FMC pasa por el hub /Modulos (menú restringido
+      // al grupo FMC): desde ahí entra a su micro-portal /PortalFmc Y a la
+      // Planeación de Entregas como visualizador. Sin cookies de portal
+      // clásico, como siempre.
 
       // PADRINO (2026-10-15): su único módulo es Seguridad — micro-portal
       // aislado (patrón FINANCIERO/VISUALIZADOR): entra directo a /revision

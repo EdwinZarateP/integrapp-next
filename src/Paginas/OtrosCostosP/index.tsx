@@ -50,22 +50,9 @@ const formatTamano = (bytes: number): string => {
   return `${b} B`;
 };
 
-// Bandeja de estados visibles en el dropdown de filtro según el perfil. Se alinea
-// con el scope del backend: cada perfil solo ve/filtra los estados de SU bandeja.
-const BANDEJA_POR_PERFIL: Record<string, string[]> = {
-  ADMIN: ['borrador', 'pendiente_aprobacion', 'devuelto', 'rechazado', 'aprobado', 'pagado', 'anulado'],
-  CONTROL: ['pendiente_aprobacion'],
-  COORDINADOR: ['pendiente_aprobacion'],
-  ANALISTA: ['aprobado'],
-  FINANCIERO: ['aprobado'],
-  OPERATIVO: ['borrador', 'devuelto', 'pendiente_aprobacion', 'aprobado', 'rechazado'],
-  DESPACHADOR: ['borrador', 'devuelto', 'pendiente_aprobacion', 'aprobado', 'rechazado'],
-};
-const ESTADO_LABEL: Record<string, string> = {
-  borrador: 'Borrador', pendiente_aprobacion: 'Pendiente', devuelto: 'Devuelto',
-  rechazado: 'Rechazado', aprobado: 'Aprobado', pagado: 'Pagado', anulado: 'Anulado',
-};
-
+// (2026-12-16) El filtro de la bandeja pasó de ESTADOS a ÁREAS del flujo (quién
+// tiene la pelota): el dropdown y la columna «Área» usan estas etiquetas, y el
+// backend compone el filtro real (estado + tramite_vulcano + devolucion_info).
 // Extrae el mensaje de error de una respuesta axios/FastAPI. FastAPI devuelve
 // {detail: "..."} para HTTPException, pero para 422 de validación de pydantic
 // devuelve {detail: [{loc, msg, type}, ...]} (un array). Esto lo formatea legible.
@@ -127,6 +114,63 @@ const estadoBadge = (estado: string) => {
   return <span className={`OC-estadoBadge ${map[estado] || 'OC-est-borrador'}`}>{label[estado] || estado}</span>;
 };
 
+// (2026-12-16) «En manos de»: qué área tiene la pelota HOY y qué le toca
+// hacer — el estado técnico (borrador/aprobado/...) no lo dice solo. Mismo
+// criterio de áreas del tablero de indicadores (IndicadoresOtrosCostosP),
+// incluida la devolución dirigida al trámite del Analista. Estados
+// terminales (pagado/rechazado/anulado) no tienen responsable activo → null.
+const EN_MANOS = {
+  operativo: { etiqueta: 'Operativo', color: '#2a78d6' },
+  aprobacion: { etiqueta: 'Coordinador · Control', color: '#eb6834' },
+  tramite: { etiqueta: 'Analista', color: '#1baf7a' },
+  pago: { etiqueta: 'Financiero', color: '#c98a00' },
+} as const;
+
+const enManosDe = (it: OtroCosto): { etiqueta: string; color: string; accion: string } | null => {
+  if (it.estado === 'borrador') return { ...EN_MANOS.operativo, accion: 'edita y envía a aprobación' };
+  if (it.estado === 'devuelto') {
+    // Devolución dirigida: puede haber vuelto al trámite del Analista (para
+    // corregir su registro en Vulcano) o al creador.
+    return it.devolucion_info?.etapa === 'tramite'
+      ? { ...EN_MANOS.tramite, accion: 'corrige su registro en Vulcano' }
+      : { ...EN_MANOS.operativo, accion: 'corrige según el motivo y reenvía' };
+  }
+  if (it.estado === 'pendiente_aprobacion') return { ...EN_MANOS.aprobacion, accion: 'aprueba o devuelve' };
+  if (it.estado === 'aprobado') {
+    return it.tramite_vulcano === 'ok'
+      ? { ...EN_MANOS.pago, accion: 'registra el pago' }
+      : { ...EN_MANOS.tramite, accion: 'marca el trámite Vulcano OK' };
+  }
+  return null; // pagado / rechazado / anulado: proceso cerrado
+};
+
+const ManosDe = ({ it, className = '' }: { it: OtroCosto; className?: string }) => {
+  const manos = enManosDe(it);
+  if (!manos) return null;
+  return (
+    <div className={`OC-enManos ${className}`} title={`Le toca a ${manos.etiqueta}: ${manos.accion}`}>
+      <span className="OC-enManosPunto" style={{ background: manos.color }} />
+      <span className="OC-enManosTexto">
+        En manos de <b>{manos.etiqueta}</b> · {manos.accion}
+      </span>
+    </div>
+  );
+};
+
+// Celda «Área» de la tabla (2026-12-16): el RESPONSABLE de la solicitud hoy
+// (ej. «Financiero»); «—» cuando el proceso está cerrado (pagada/rechazada/
+// anulada). El tooltip explica qué le toca hacer.
+const AreaCelda = ({ it }: { it: OtroCosto }) => {
+  const manos = enManosDe(it);
+  if (!manos) return <span className="OC-areaCerrada" title="Proceso cerrado — sin acción pendiente">—</span>;
+  return (
+    <span className="OC-areaCell" title={`Le toca a ${manos.etiqueta}: ${manos.accion}`}>
+      <span className="OC-enManosPunto" style={{ background: manos.color }} />
+      {manos.etiqueta}
+    </span>
+  );
+};
+
 interface FormState {
   consecutivo?: string;
   pedido_vulcano_original: string;
@@ -174,7 +218,7 @@ const OtrosCostosP: React.FC = () => {
   const [alcance, setAlcance] = useState<{ perfil: string; todos: boolean; clientes: string[] } | null>(null);
 
   // Filtros
-  const [fEstado, setFEstado] = useState('');
+  const [fArea, setFArea] = useState('');
   const [fFechaIni, setFFechaIni] = useState('');
   const [fFechaFin, setFFechaFin] = useState('');
   const [fPedido, setFPedido] = useState('');
@@ -237,7 +281,7 @@ const OtrosCostosP: React.FC = () => {
     try {
       const data = await listarActivos({
         usuario: usr,
-        estado: fEstado || undefined,
+        area: fArea || undefined,
         fecha_inicio: fFechaIni || undefined,
         fecha_fin: fFechaFin || undefined,
         pedido: fPedido || undefined,
@@ -255,7 +299,7 @@ const OtrosCostosP: React.FC = () => {
     } finally {
       setCargando(false);
     }
-  }, [usuario, perfil, fEstado, fFechaIni, fFechaFin, fPedido, fPlaca, fManifiesto, fCliente, fRegional, skip]);
+  }, [usuario, perfil, fArea, fFechaIni, fFechaFin, fPedido, fPlaca, fManifiesto, fCliente, fRegional, skip]);
 
   // Paginación: recargar el listado al cambiar de página (Siguiente/Anterior solo hacen setSkip).
   // Se omite la primera pasada porque el useEffect de acceso ya carga el listado al montar.
@@ -850,7 +894,7 @@ const OtrosCostosP: React.FC = () => {
     try {
       const blob = await exportarExcel({
         usuario,
-        estado: fEstado || undefined,
+        area: fArea || undefined,
         fecha_inicio: fFechaIni || undefined,
         fecha_fin: fFechaFin || undefined,
         pedido: fPedido || undefined,
@@ -1035,11 +1079,11 @@ const OtrosCostosP: React.FC = () => {
             <input type="date" className="OC-dateInput" style={{ width: 'auto' }} value={fFechaIni} onChange={(e) => setFFechaIni(e.target.value)} />
             <label>Hasta</label>
             <input type="date" className="OC-dateInput" style={{ width: 'auto' }} value={fFechaFin} onChange={(e) => setFFechaFin(e.target.value)} />
-            <label>Estado</label>
-            <select className="OC-select" style={{ width: 'auto' }} value={fEstado} onChange={(e) => setFEstado(e.target.value)}>
-              <option value="">Todos</option>
-              {(BANDEJA_POR_PERFIL[perfil] ?? Object.keys(ESTADO_LABEL)).map((e) => (
-                <option key={e} value={e}>{ESTADO_LABEL[e] ?? e}</option>
+            <label>Área</label>
+            <select className="OC-select" style={{ width: 'auto' }} value={fArea} onChange={(e) => setFArea(e.target.value)}>
+              <option value="">Todas</option>
+              {(Object.keys(EN_MANOS) as (keyof typeof EN_MANOS)[]).map((a) => (
+                <option key={a} value={a}>{EN_MANOS[a].etiqueta}</option>
               ))}
             </select>
             {PERFILES_GLOBALES_OC.includes(perfil) && (
@@ -1124,12 +1168,12 @@ const OtrosCostosP: React.FC = () => {
                   )}
                   <th>Consecutivo</th><th>Fecha</th><th>Pedido Vulcano</th><th>Cliente</th>
                   <th>Placa</th><th>Manifiesto</th><th>Tipo Costo</th><th>Valor Total</th>
-                  <th>Estado</th><th>Creado por</th><th>Acciones</th>
+                  <th>Estado</th><th>Área</th><th>Creado por</th><th>Acciones</th>
                 </tr>
               </thead>
               <tbody>
                 {items.length === 0 ? (
-                  <tr><td colSpan={puedeArchivoBancario ? 12 : 11} className="OC-empty">No se encontraron solicitudes</td></tr>
+                  <tr><td colSpan={puedeArchivoBancario ? 13 : 12} className="OC-empty">No se encontraron solicitudes</td></tr>
                 ) : items.map((it) => {
                   const pagable = it.estado === 'aprobado' && it.tramite_vulcano === 'ok';
                   return (
@@ -1167,6 +1211,7 @@ const OtrosCostosP: React.FC = () => {
                         </div>
                       )}
                     </td>
+                    <td><AreaCelda it={it} /></td>
                     <td>{it.creado_por?.nombre || it.creado_por?.usuario || it.usuario_registro || '-'}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       <button className="OC-btnAction" title="Detalle" style={{ background: '#334155' }} onClick={() => abrirDetalle(it)}><FaEye /></button>
@@ -1221,6 +1266,7 @@ const OtrosCostosP: React.FC = () => {
                 <div className="OC-modalSubtitle">
                   {detalle.pedido_vulcano_original} · {formatMoney(detalle.valor_total)} · {estadoBadge(detalle.estado)}
                 </div>
+                <ManosDe it={detalle} className="OC-enManosModal" />
               </div>
               <button className="OC-modalClose" onClick={cerrarModal}><FaTimes /></button>
             </div>

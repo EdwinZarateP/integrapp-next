@@ -2,27 +2,128 @@
    (2026-12-15) Planeación de Entregas FMC — clases FPL-* sobre la base FP-*
    de FmcPacientesP (importada desde index.tsx). */
 
-/* ── Barra superior ── */
-.FPL-barra { flex-wrap: wrap; gap: 10px; }
-
-.FPL-navegaMes { display: flex; align-items: center; gap: 8px; }
-.FPL-mes {
-  text-transform: capitalize; font-weight: 700; font-size: 15px;
-  min-width: 140px; text-align: center; color: #22343c;
+/* ── Barra superior (2026-12-16, rediseño UX) ──
+   Tarjeta de filtros a la izquierda + acciones a la derecha: solo la acción
+   principal visible y el resto en menú desplegable (MenuAcciones). */
+.FPL-barraNueva {
+  display: flex; align-items: stretch; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; margin-bottom: 6px;
 }
+.FPL-filtrosCard {
+  display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap;
+  background: #fff; border: 1px solid #dfe7ea; border-radius: 10px;
+  padding: 8px 14px; flex: 1 1 560px; min-width: 0;
+}
+.FPL-filtroGrupo { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.FPL-filtroGrupo--crece { flex: 1 1 180px; }
+.FPL-filtroGrupo label {
+  font-size: 10px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.6px; color: #7a8b92;
+}
+.FPL-filtroActivos {
+  background: #005f56; color: #fff; border-radius: 9px;
+  padding: 0 6px; font-size: 9px; margin-left: 3px;
+}
+.FPL-filtroGrupo .FP-select, .FPL-filtroGrupo .FPL-selRutasBtn { width: 100%; }
+.FPL-navegaMes { display: flex; align-items: center; gap: 4px; }
+.FPL-flecha {
+  border: 1px solid #dfe7ea; background: #fff; color: #005f56;
+  border-radius: 6px; cursor: pointer; padding: 4px 8px; line-height: 1;
+}
+.FPL-flecha:hover { background: #eef4f3; }
+.FPL-mes {
+  text-transform: capitalize; font-weight: 700; font-size: 14px;
+  min-width: 118px; text-align: center; color: #22343c;
+}
+.FPL-accionesDerecha { display: flex; align-items: center; gap: 8px; flex: none; }
+
+/* Menú desplegable de acciones */
+.FPL-menuAcc { position: relative; }
+.FPL-menuAccBtn { white-space: nowrap; }
+.FPL-menuAccPanel {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 45;
+  background: #fff; border: 1px solid #dfe7ea; border-radius: 10px;
+  box-shadow: 0 8px 22px rgba(0,0,0,0.16); width: 285px; overflow: hidden;
+  padding: 5px;
+}
+.FPL-menuAccItem {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  border: none; background: none; text-align: left; cursor: pointer;
+  padding: 8px 10px; border-radius: 7px; color: #22343c; font-size: 13px;
+}
+.FPL-menuAccItem:hover { background: #f2f7f6; }
+.FPL-menuAccItem > svg { color: #005f56; flex: none; font-size: 15px; }
+.FPL-menuAccItem b { display: block; font-size: 13px; }
+.FPL-menuAccItem small { display: block; color: #7a8b92; font-size: 11px; }
+
+/* (legado) barra anterior */
+.FPL-barra { flex-wrap: wrap; gap: 10px; }
 .FPL-selectCedi { min-width: 180px; }
+
+/* ── Filtro multi-selección de rutas (dropdown con checkboxes) ── */
+.FPL-selRutas { position: relative; }
+.FPL-selRutasBtn {
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  text-overflow: ellipsis; overflow: hidden; white-space: nowrap; max-width: 260px;
+}
+.FPL-selRutasFlecha { margin-left: auto; font-size: 10px; color: #5b6f77; }
+.FPL-selRutasPanel {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 40;
+  background: #fff; border: 1px solid #dfe7ea; border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0,0,0,0.14); width: 280px; overflow: hidden;
+}
+.FPL-selRutasBuscar {
+  display: flex; align-items: center; gap: 6px; padding: 8px 10px;
+  border-bottom: 1px solid #e8edf0; color: #5b6f77;
+}
+.FPL-selRutasBuscar input {
+  border: none; outline: none; flex: 1; font-size: 13px;
+}
+.FPL-selRutasBuscar button {
+  border: none; background: none; cursor: pointer; color: #a03358;
+}
+.FPL-selRutasLista { max-height: 260px; overflow-y: auto; padding: 4px 0; }
+.FPL-selRutasOpcion {
+  display: flex; align-items: center; gap: 8px; padding: 5px 12px;
+  font-size: 13px; color: #22343c; cursor: pointer;
+}
+.FPL-selRutasOpcion:hover { background: #f2f7f6; }
+.FPL-selRutasOpcion span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.FPL-selRutasVacio { display: block; padding: 10px 12px; font-size: 12px; }
+.FPL-selRutasPie {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 6px 12px; border-top: 1px solid #e8edf0; font-size: 12px;
+}
+.FPL-selRutasPie button {
+  border: none; background: none; color: #005f56; cursor: pointer;
+  font-weight: 700; font-size: 12px;
+}
 
 /* ── Fila de mini-gráficos por CEDI ── */
 .FPL-graficos {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 12px; margin: 10px 0 4px;
 }
+/* Con pocos CEDIS filtrados: 1 → mitad del ancho centrado; 2 → mitad y mitad. */
+.FPL-graficos--1 {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 50%; margin-inline: auto;
+}
+.FPL-graficos--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 100%;
+}
 .FPL-graficoCard {
   background: #fff; border: 1px solid #dfe7ea; border-radius: 10px;
   padding: 8px 10px 4px; min-width: 0;
 }
-.FPL-graficoHead { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
-.FPL-graficoHead b { color: #22343c; font-size: 13px; }
+.FPL-graficoHead { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; min-width: 0; }
+/* El nombre del CEDI trunca para que el botón ⤢ NUNCA se salga de la card. */
+.FPL-graficoHead b {
+  color: #22343c; font-size: 13px; min-width: 0; flex: 0 1 auto;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.FPL-graficoTotal, .FPL-graficoRutas { flex: none; }
 .FPL-graficoTotal {
   background: #eef4f3; color: #00564e; border-radius: 12px;
   font-size: 11px; font-weight: 700; padding: 1px 8px;
@@ -47,7 +148,7 @@
   font-size: 11px; color: #00564e; font-weight: 700;
 }
 .FPL-btnExpandir {
-  margin-left: auto; border: 1px solid #dfe7ea; background: #fff; color: #005f56;
+  margin-left: auto; flex: none; border: 1px solid #dfe7ea; background: #fff; color: #005f56;
   border-radius: 6px; cursor: pointer; padding: 3px 7px; font-size: 11px;
 }
 .FPL-btnExpandir:hover { background: #eef4f3; }
@@ -66,30 +167,54 @@
 .FPL-calGrid { align-items: stretch; }
 .FPL-calGrid--arrastrando .FPL-celda:not(.FPL-celda--vacia) { cursor: copy; }
 
+/* Celdas APLANADAS (2026-12-16): máximo ~2 filas de contenido, menos
+   relleno y chips más discretos — el detalle vive en el día ampliado. */
 .FPL-celda {
-  background: #fff; border: 1px solid #e2e9ec; border-radius: 8px;
-  min-height: 92px; padding: 5px 6px; display: flex; flex-direction: column;
-  gap: 4px; min-width: 0; transition: box-shadow 0.12s, border-color 0.12s;
+  background: #fff; border: 1px solid #e8edf0; border-radius: 7px;
+  min-height: 58px; padding: 3px 5px; display: flex; flex-direction: column;
+  gap: 2px; min-width: 0; transition: box-shadow 0.12s, border-color 0.12s;
+  position: relative; overflow: hidden;
 }
+/* Sello diagonal FESTIVO/DOMINGO: cruzando la celda, DETRÁS del contenido. */
+.FPL-sello {
+  position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%) rotate(-22deg);
+  font-size: 10px; font-weight: 800; letter-spacing: 2.5px;
+  padding: 1px 12px; border-radius: 3px; white-space: nowrap;
+  pointer-events: none; z-index: 0;
+}
+.FPL-sello--festivo {
+  background: rgba(200, 150, 36, 0.16); color: rgba(150, 108, 16, 0.75);
+  border: 1px solid rgba(200, 150, 36, 0.3);
+}
+.FPL-sello--domingo {
+  background: rgba(120, 130, 140, 0.14); color: rgba(90, 100, 110, 0.7);
+  border: 1px solid rgba(120, 130, 140, 0.25);
+}
+.FPL-celdaHead, .FPL-chips { position: relative; z-index: 1; }
 .FPL-celda--vacia { background: transparent; border-color: transparent; }
-.FPL-celda--noDespachable { background: #f5f3ee; border-color: #e5e0d4; }
+/* Domingos Y festivos: mismo GRIS TENUE (2026-12-16, pedido del usuario). */
+.FPL-celda--noDespachable { background: #ececec; border-color: #dcdcdc; }
 .FPL-celda--resaltada { border-color: #1e6e63; box-shadow: 0 0 0 2px rgba(30, 110, 99, 0.25); }
 .FPL-celda--sobre { border-color: #f0ad4e; box-shadow: 0 0 0 2px rgba(240, 173, 78, 0.35); }
 
-.FPL-celdaHead { display: flex; align-items: center; gap: 4px; }
-.FPL-diaNum { font-weight: 700; font-size: 12px; color: #35505a; }
-.FPL-marcaNoDespachable { font-size: 10px; color: #b0862a; font-weight: 700; }
+.FPL-celdaHead { display: flex; align-items: center; gap: 4px; min-width: 0; }
+/* (2026-12-16) Ampliar día = DOBLE CLIC en la celda (sin botón). */
+.FPL-celda { cursor: default; }
+.FPL-celda:not(.FPL-celda--vacia):hover { border-color: #b8ccd2; }
+.FPL-diaNum { font-weight: 700; font-size: 11px; color: #35505a; }
+.FPL-marcaNoDespachable { font-size: 9px; color: #b0862a; font-weight: 700; }
 .FPL-contador {
-  margin-left: auto; background: #eef4f3; color: #00564e; font-size: 11px;
-  font-weight: 700; border-radius: 10px; padding: 0 7px;
+  margin-left: auto; background: #eef4f3; color: #00564e; font-size: 10px;
+  font-weight: 700; border-radius: 9px; padding: 0 6px; flex: none;
 }
 .FPL-contador--rojo { background: #fdecea; color: #a02922; }
 
-.FPL-chips { display: flex; flex-wrap: wrap; gap: 3px; overflow: hidden; }
+.FPL-chips { display: flex; flex-wrap: wrap; gap: 2px; overflow: hidden; max-height: 40px; }
 .FPL-chip {
-  cursor: grab; user-select: none; font-size: 10.5px; padding: 1px 6px;
+  cursor: grab; user-select: none; font-size: 9.5px; padding: 0 5px;
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  border: 1px solid transparent;
+  border: 1px solid transparent; line-height: 1.5;
 }
 .FPL-chip:active { cursor: grabbing; }
 .FPL-chip--arrastrando { opacity: 0.45; border-style: dashed; }
@@ -121,8 +246,77 @@
 
 /* ── Modal topes ── */
 .FPL-modalTopes { width: min(640px, 94vw); }
-.FPL-formTope { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
+.FPL-formTope { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; align-items: center; }
 .FPL-formTope .FP-input { flex: 1 1 160px; }
+/* (2026-12-16) Topes por mes: check «general» y chip de origen en la tabla */
+.FPL-checkGeneral {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 0.8rem; color: #4b5563; white-space: nowrap; cursor: pointer;
+}
+.FPL-chipTope--mes { background: #f0fdf2; color: #14532d; }
+
+/* ── Día ampliado: día a la izquierda, calendario a la derecha ── */
+.FPL-modalDia {
+  width: min(1080px, 96vw); max-height: 92vh; overflow-y: auto;
+  display: grid; grid-template-columns: minmax(320px, 1.2fr) minmax(260px, 1fr);
+  gap: 18px;
+}
+.FPL-diaTitulo { text-transform: capitalize; margin-bottom: 4px; }
+.FPL-diaMeta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.FPL-diaTotal {
+  background: #005f56; color: #fff; border-radius: 14px;
+  font-size: 13px; font-weight: 700; padding: 2px 12px;
+}
+.FPL-diaAyuda { margin: 8px 0 4px; font-size: 12px; }
+.FPL-diaRutas { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.FPL-diaRutaCard {
+  border: 1px solid #e2e9ec; border-radius: 8px; padding: 8px 10px;
+  background: #fbfdfd;
+}
+.FPL-chip--grande { font-size: 13px; padding: 4px 12px; font-weight: 700; cursor: grab; }
+.FPL-chip--grande:active { cursor: grabbing; }
+.FPL-diaCiudades { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.FPL-chip--ciudad {
+  cursor: grab; user-select: none; font-size: 11.5px;
+  background: #fff; border-width: 1.5px; border-style: solid; border-color: currentColor;
+  opacity: 0.92;
+}
+.FPL-chip--ciudad:active { cursor: grabbing; }
+
+.FPL-diaCalendario h4 { text-transform: capitalize; margin-bottom: 2px; }
+.FPL-diaCalGrid {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; margin-top: 6px;
+}
+.FPL-diaCalCelda {
+  border: 1px solid #e2e9ec; border-radius: 6px; background: #fff;
+  min-height: 44px; padding: 3px 5px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 1px; font-size: 12px; min-width: 0;
+}
+.FPL-diaCalCelda b { color: #35505a; }
+.FPL-diaCalCelda--origen { border-color: #1e6e63; box-shadow: 0 0 0 2px rgba(30,110,99,0.25); }
+.FPL-diaCalTotal { font-size: 10px; color: #5b6f77; font-weight: 700; }
+.FPL-diaLeyenda {
+  display: flex; gap: 14px; margin-top: 8px; font-size: 11px; color: #5b6f77;
+}
+.FPL-diaLeyenda span { display: flex; align-items: center; gap: 4px; }
+.FPL-leyOrigen { width: 10px; height: 10px; border-radius: 3px; border: 2px solid #1e6e63; display: inline-block; }
+.FPL-leyNoDesp { width: 10px; height: 10px; border-radius: 3px; background: #ececec; border: 1px solid #dcdcdc; display: inline-block; }
+
+/* ── Indicador de movimiento en curso (Lottie) ──
+   Encima de los modales (FP-overlay = 9999) pero DEBAJO de SweetAlert
+   (99999): el Swal de «¿cuántos?» ya se cerró cuando esto aparece, pero si
+   un error lo abre, debe verse encima. */
+.FPL-moviendoCapa {
+  position: fixed; inset: 0; z-index: 50000;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; color: #fff; font-weight: 700; font-size: 15px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+/* SweetAlert SIEMPRE encima de los modales FP (mismo fix de OtrosCostosP:
+   sin esto, el input de «¿cuántos pacientes?» queda detrás del modal). */
+.swal2-container { z-index: 99999 !important; }
 
 /* ── Responsive: en pantallas angostas el calendario scrollea horizontal ── */
 @media (max-width: 900px) {
@@ -131,4 +325,5 @@
     overflow-x: auto;
   }
   .FPL-graficos { grid-template-columns: 1fr; }
+  .FPL-modalDia { grid-template-columns: 1fr; }
 }

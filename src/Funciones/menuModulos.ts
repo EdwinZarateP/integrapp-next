@@ -57,6 +57,7 @@ import {
   FaMagic,
   FaBuilding,
   FaHeartbeat,
+  FaUserInjured,
 } from "react-icons/fa";
 
 // ── Perfiles con acceso a cada portal (mismos sets que usaba el login) ──
@@ -104,14 +105,16 @@ export const PERFILES_POR_ITEM_MC: Record<string, readonly string[]> = {
 };
 
 /**
- * (2026-12-14) Sub-ítems del módulo FMC (schema `fmc` de PostgreSQL). El
- * CLIENTE_FMC no pasa por /Modulos (micro-portal /PortalFmc): esta matriz es
- * para el equipo Integra.
+ * (2026-12-14) Sub-ítems del módulo FMC (schema `fmc` de PostgreSQL).
+ * (2026-12-16) CLIENTE_FMC pasa por /Modulos: ve su micro-portal
+ * (/PortalFmc) y la Planeación de Entregas como VISUALIZADOR (el backend
+ * valida de verdad: GET tablero/topes sí, escrituras 403).
  */
 export const PERFILES_POR_ITEM_FMC: Record<string, readonly string[]> = {
   fmc_pacientes: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
   fmc_divipolas: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
-  fmc_planeacion: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
+  fmc_planeacion: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR", "CLIENTE_FMC"],
+  fmc_portal: ["CLIENTE_FMC"],
 };
 
 /** Sub-ítems de Kabi restringidos (el resto los ve cualquiera). */
@@ -346,18 +349,24 @@ const GRUPOS: GrupoModulos[] = [
         // Medical Care + programación de entregas (schema `fmc` de PostgreSQL).
         // Vive DEBAJO de Kabi, fuera de «Otros Clientes»: es un mundo aparte
         // (nuevo PostgreSQL, sin portal Mongo ni cookies de MEDICAL_CARE — sus
-        // guards leen solo usuario/perfil). El CLIENTE_FMC no pasa por acá:
-        // su entrada es el micro-portal /PortalFmc.
+        // guards leen solo usuario/perfil).
+        // (2026-12-16) El CLIENTE_FMC también entra por acá (su menú está
+        // restringido a este grupo): ve su micro-portal y la planeación
+        // (visualizador).
         id: "fmc",
         etiqueta: "FMC",
         desc: "Pacientes y programación de entregas Medical Care",
         icono: FaHeartbeat,
         destino: "/FmcPacientes",
         hijos: [
+          // (2026-12-16) Entrada del propio cliente a su micro-portal (solo
+          // CLIENTE_FMC lo ve; el equipo Integra no lo necesita).
+          { id: "fmc_portal", etiqueta: "Mi Portal FMC", icono: FaUserInjured, destino: "/PortalFmc" },
           { id: "fmc_pacientes", etiqueta: "Pacientes y Entregas", icono: FaHeartbeat, destino: "/FmcPacientes" },
           { id: "fmc_divipolas", etiqueta: "Divipolas", icono: FaMapMarkedAlt, destino: "/FmcDivipolas" },
           // (2026-12-15) Tablero mensual por CEDI: drag & drop de pacientes entre
-          // días + topes + generación del mes siguiente (solo equipo Integra).
+          // días + topes + generación del mes siguiente. CLIENTE_FMC lo ve
+          // como VISUALIZADOR (el backend valida las escrituras).
           { id: "fmc_planeacion", etiqueta: "Planeación de Entregas", icono: FaCalendarDay, destino: "/FmcPlaneacion" },
         ],
       },
@@ -437,6 +446,16 @@ const GRUPOS: GrupoModulos[] = [
         desc: "Consulta del histórico de solicitudes pagadas y anuladas",
         icono: FaHistory,
         destino: "/HistoricoOtrosCostos",
+      },
+      {
+        // (2026-12-16) Indicadores del flujo: pendientes por área, tiempos por
+        // tramo y cuellos de botella. Mismos perfiles del grupo (sin VISUALIZADOR,
+        // que no ve OTROS COSTOS); FINANCIERO lo hereda por GRUPOS_FINANCIERO.
+        id: "oc_indicadores",
+        etiqueta: "Indicadores",
+        desc: "Pendientes, tiempos y cuellos de botella del flujo de Otros Costos",
+        icono: FaChartBar,
+        destino: "/IndicadoresOtrosCostos",
       },
     ],
   },
@@ -560,7 +579,8 @@ const VISIBILIDAD: Record<string, (c: CtxVis) => boolean> = {
   // (2026-12-14) El módulo FMC no depende de la cookie de portales (no es un
   // portal Mongo): lo ven los perfiles que sus páginas admiten (los mismos de
   // PERFILES_POR_ITEM_FMC, espejo de los guards de FmcPacientesP/FmcDivipolasP).
-  fmc: (c) => ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"].includes(c.perfil),
+  // (2026-12-16) + CLIENTE_FMC: pasa por el hub con este único grupo.
+  fmc: (c) => ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR", "CLIENTE_FMC"].includes(c.perfil),
   seguridad: (c) => PERFILES_SEGURIDAD.includes(c.perfil) || c.esPadrinoAdicional,
   flota: (c) => PERFILES_FLOTA.includes(c.perfil),
   planeacion: (c) => c.perfil === "ADMIN",
@@ -593,6 +613,16 @@ const visible = (id: string, c: CtxVis) => (VISIBILIDAD[id] ?? (() => true))(c);
 const GRUPOS_FINANCIERO = ["otros_costos", "financiero"];
 
 /**
+ * (2026-12-16) Grupos que ve el perfil CLIENTE_FMC en el hub: SOLO
+ * PROGRAMACIÓN (el grupo donde vive el ítem FMC — dentro, Kabi y Otros
+ * Clientes ya quedan fuera porque dependen de la cookie de portales, que el
+ * CLIENTE_FMC no tiene). Igual que FINANCIERO, sin ítems directos externos
+ * (RNDC, Vulcano, TMS… no son su mundo). El botón principal del grupo FMC lo
+ * lleva a SU portal, no a la tabla interna de pacientes.
+ */
+const GRUPOS_CLIENTE_FMC = ["programacion"];
+
+/**
  * Construye el menú filtrado por el contexto de acceso. Los grupos sin
  * ítems visibles se omiten (p. ej. DESPACHADOR no ve EN RUTA). Los sub-ítems
  * (hijos) se filtran con la misma matriz de visibilidad; un padre sin hijos
@@ -611,22 +641,35 @@ export const construirMenu = (ctx: ContextoAcceso): { directos: ItemModulo[]; gr
   const c: CtxVis = { perfil, esPadrinoAdicional, esVisualizadorAdicional, clientes: ctx.clientes };
 
   const esFinanciero = perfil === "FINANCIERO";
+  // (2026-12-16) CLIENTE_FMC: hub restringido al grupo FMC y SIN directos.
+  const esClienteFmc = perfil === "CLIENTE_FMC";
   const grupos = GRUPOS
     .filter((grupo) => {
-      if (!esFinanciero) return true;
-      if (grupo.id === "indicadores") return esVisualizadorAdicional;
-      return GRUPOS_FINANCIERO.includes(grupo.id);
+      if (esFinanciero) {
+        if (grupo.id === "indicadores") return esVisualizadorAdicional;
+        return GRUPOS_FINANCIERO.includes(grupo.id);
+      }
+      if (esClienteFmc) return GRUPOS_CLIENTE_FMC.includes(grupo.id);
+      return true;
     })
     .map((grupo) => ({
       ...grupo,
       items: grupo.items
         .filter((item) => visible(item.id, c))
+        // (2026-12-16) El CLIENTE_FMC ve EXCLUSIVAMENTE el ítem FMC: kabi/
+        // medical_care dependen de la cookie de portales, que el backend
+        // rellena con ['KABI'] por default (trampa conocida del login) — sin
+        // este corte el cliente vería portales ajenos.
+        .filter((item) => !esClienteFmc || item.id === "fmc")
         .map((item) =>
           item.hijos
             ? { ...item, hijos: item.hijos.filter((h) => visible(h.id, c)) }
             : item,
-        ),
+        )
+        // (2026-12-16) Para el cliente, el botón principal del grupo FMC abre
+        // SU micro-portal (la tabla interna /FmcPacientos es solo Integra).
+        .map((item) => (esClienteFmc && item.destino ? { ...item, destino: "/PortalFmc" } : item)),
     })).filter((grupo) => grupo.items.length > 0);
 
-  return { directos: esFinanciero ? [] : ITEMS_DIRECTOS, grupos };
+  return { directos: esFinanciero || esClienteFmc ? [] : ITEMS_DIRECTOS, grupos };
 };

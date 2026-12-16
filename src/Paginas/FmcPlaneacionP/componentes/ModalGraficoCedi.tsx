@@ -9,10 +9,10 @@ import { useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import {
-  Bar, BarChart, Cell, Legend, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Bar, BarChart, CartesianGrid, Cell, Legend, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import type { DiaTablero } from '@/Funciones/ApiPedidos/apiFmc';
-import { construirDatosRutas, RutasTooltip } from './graficoRutas';
+import { construirDatosRutas, escalaCincuenta, RutasTooltip } from './graficoRutas';
 import { hashRuta } from './rutas';
 import { nombreCedi } from './cedis';
 import '../../FmcPacientesP/estilos.css';
@@ -39,6 +39,7 @@ const ModalGraficoCedi: React.FC<Props> = ({ cedi, dias, tope, fechaResaltada, o
   const diaDetalle = dias.find(d => d.fecha === diaSel);
   const pacientesDia = (diaDetalle?.pacientes || []).filter(p => p.cedi === cedi);
   const max = Math.max(tope, ...datos.map(d => d.total), 1);
+  const { techo, ticks } = escalaCincuenta(max);
   const cediNombre = nombreCedi(cedi);
 
   return (
@@ -59,7 +60,8 @@ const ModalGraficoCedi: React.FC<Props> = ({ cedi, dias, tope, fechaResaltada, o
                 if (f) clicBarra(f);
               }}>
               <XAxis dataKey="dia" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} allowDecimals={false} domain={[0, max]} />
+              <CartesianGrid stroke="#e2e6ea" strokeDasharray="3 3" vertical={false} />
+              <YAxis tick={{ fontSize: 11 }} allowDecimals={false} domain={[0, techo]} ticks={ticks} />
               <Tooltip
                 cursor={{ fill: 'rgba(30,110,99,0.08)' }}
                 content={<RutasTooltip rutas={rutas} colorDe={colorDe} cediNombre={cediNombre} />}

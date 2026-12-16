@@ -224,12 +224,22 @@ const FmcPacientesP: React.FC<{ modoExterno?: boolean }> = ({ modoExterno = fals
       if (modalPaciente.editando) {
         await editarPacienteFmc(modalPaciente.editando.cedula, form);
         trackAccion('fmc_editar_paciente');
+        setModalPaciente({ abierto: false, editando: null });
+        Swal.fire('Listo', 'Paciente actualizado', 'success');
       } else {
-        await crearPacienteFmc(form);
+        const res = await crearPacienteFmc(form);
         trackAccion('fmc_crear_paciente');
+        setModalPaciente({ abierto: false, editando: null });
+        // (2026-12-16) Al nacer, el paciente entró a su ruta: avisar el día.
+        Swal.fire({
+          title: 'Paciente creado',
+          html: res.fecha_autoasignada
+            ? `Quedó agendado automáticamente para el <b>${fmtFecha(res.fecha_autoasignada)}</b> `
+              + '— el día con menos pacientes de su ruta. Ajústelo desde Planeación si hace falta.'
+            : 'Su ruta todavía no tiene días agendados: la primera fecha la define el equipo Integra.',
+          icon: res.fecha_autoasignada ? 'success' : 'info',
+        });
       }
-      setModalPaciente({ abierto: false, editando: null });
-      Swal.fire('Listo', modalPaciente.editando ? 'Paciente actualizado' : 'Paciente creado', 'success');
       cargar(pagina);
     } catch (err: any) {
       const detalle = err?.response?.data?.detail;
