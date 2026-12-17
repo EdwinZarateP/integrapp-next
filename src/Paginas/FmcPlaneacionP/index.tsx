@@ -34,6 +34,7 @@ import GraficoCedi from './componentes/GraficoCedi';
 import ModalGraficoCedi from './componentes/ModalGraficoCedi';
 import TableroCalendario, { type ArrastreOrigen } from './componentes/TableroCalendario';
 import ModalDiaAmpliado from './componentes/ModalDiaAmpliado';
+import SkeletonPlaneacion from './componentes/SkeletonPlaneacion';
 import SelectorRutas from './componentes/SelectorRutas';
 import MenuAcciones from './componentes/MenuAcciones';
 import ModalGenerarMes from './componentes/ModalGenerarMes';
@@ -371,46 +372,56 @@ const FmcPlaneacionP: React.FC = () => {
             : 'Vista de solo lectura: puede consultar el tablero, filtrar y descargar la planeación · doble clic en un día lo amplía'}
         </span>
 
-        {/* Mini-gráficos por CEDI (ampliables): con 1 CEDI filtrado ocupa la
-            mitad y centrado; con 2, ambos mitad/mitad; de 3 en adelante la
-            grilla fluye normal (2026-12-16). */}
-        {tablero && tablero.cedis.length > 0 && (
-          <div className={`FPL-graficos${tablero.cedis.length === 1 ? ' FPL-graficos--1' : tablero.cedis.length === 2 ? ' FPL-graficos--2' : ''}`}>
-            {ordenarCedis(tablero.cedis).map(cedi => (
-              <GraficoCedi
-                key={cedi}
-                cedi={cedi}
-                dias={tablero.dias}
-                tope={tablero.topes[cedi] || 0}
-                fechaResaltada={diaResaltado}
-                onExpandir={() => setCediExpandido(cedi)}
-                onClicDia={(fecha) => setDiaResaltado(diaResaltado === fecha ? null : fecha)}
-              />
-            ))}
-          </div>
-        )}
+        {/* Primera carga: esqueleto con el mismo layout (gráficos + calendario)
+            para que no haya salto; en re-consultas se mantiene lo ya pintado. */}
+        {cargando && !tablero ? (
+          <SkeletonPlaneacion />
+        ) : (
+          <>
+            {/* Mini-gráficos por CEDI (ampliables): con 1 CEDI filtrado ocupa la
+                mitad y centrado; con 2, ambos mitad/mitad; de 3 en adelante la
+                grilla fluye normal (2026-12-16). */}
+            {tablero && tablero.cedis.length > 0 && (
+              <div className={`FPL-graficos${tablero.cedis.length === 1 ? ' FPL-graficos--1' : tablero.cedis.length === 2 ? ' FPL-graficos--2' : ''}`}>
+                {ordenarCedis(tablero.cedis).map(cedi => (
+                  <GraficoCedi
+                    key={cedi}
+                    cedi={cedi}
+                    dias={tablero.dias}
+                    tope={tablero.topes[cedi] || 0}
+                    fechaResaltada={diaResaltado}
+                    onExpandir={() => setCediExpandido(cedi)}
+                    onClicDia={(fecha) => setDiaResaltado(diaResaltado === fecha ? null : fecha)}
+                  />
+                ))}
+              </div>
+            )}
 
-        {/* Calendario con drag & drop */}
-        <TableroCalendario
-          tablero={tablero}
-          cargando={cargando}
-          moviendo={moviendo}
-          soloLectura={!esEditor}
-          fechaResaltada={diaResaltado}
-          onSoltar={soltar}
-          onAbrirDia={setDiaAmpliado}
-          onQuitarResalte={() => setDiaResaltado(null)}
-        />
+            {/* Calendario con drag & drop */}
+            <TableroCalendario
+              tablero={tablero}
+              moviendo={moviendo}
+              soloLectura={!esEditor}
+              fechaResaltada={diaResaltado}
+              onSoltar={soltar}
+              onAbrirDia={setDiaAmpliado}
+              onQuitarResalte={() => setDiaResaltado(null)}
+            />
+          </>
+        )}
       </div>
 
       {/* Modal gráfico ampliado por CEDI */}
       {cediExpandido && tablero && (
         <ModalGraficoCedi
           cedi={cediExpandido}
-          dias={tablero.dias}
+          tablero={tablero}
           tope={tablero.topes[cediExpandido] || 0}
+          moviendo={moviendo}
+          soloLectura={!esEditor}
           fechaResaltada={diaResaltado}
           onClicDia={(fecha) => setDiaResaltado(diaResaltado === fecha ? null : fecha)}
+          onSoltar={soltar}
           alCerrar={() => setCediExpandido(null)}
         />
       )}

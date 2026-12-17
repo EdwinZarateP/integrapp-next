@@ -27,7 +27,6 @@ export type ArrastreOrigen = {
 
 type Props = {
   tablero: TableroPlaneacion | null;
-  cargando: boolean;
   moviendo: boolean;
   /** Visualizadores (OPERATIVO/CONTROL): chips sin drag ni drop. */
   soloLectura?: boolean;
@@ -59,11 +58,13 @@ const agruparPorRuta = (pacientes: { nombre: string; ruta: string; estado: strin
   return [...mapa.values()].sort((a, b) => b.n - a.n || a.ruta.localeCompare(b.ruta));
 };
 
-const TableroCalendario: React.FC<Props> = ({ tablero, cargando, moviendo, soloLectura = false, fechaResaltada, onSoltar, onAbrirDia, onQuitarResalte }) => {
+const TableroCalendario: React.FC<Props> = ({ tablero, moviendo, soloLectura = false, fechaResaltada, onSoltar, onAbrirDia, onQuitarResalte }) => {
   const [arrastrando, setArrastrando] = useState<ArrastreOrigen | null>(null);
   const [sobreFecha, setSobreFecha] = useState<string | null>(null);
 
-  if (cargando) return <div className="FP-cargando">Cargando el tablero…</div>;
+  // (2026-12-17) La primera carga la cubre el esqueleto de la página; durante
+  // una re-consulta (mes/filtros) se mantiene pintado el tablero anterior en
+  // vez de reemplazarlo por un texto de carga.
   if (!tablero) return null;
 
   const dias = tablero.dias;

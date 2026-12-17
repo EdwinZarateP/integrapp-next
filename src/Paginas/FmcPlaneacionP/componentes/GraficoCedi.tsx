@@ -12,7 +12,7 @@ import {
 } from 'recharts';
 import { FaExpand } from 'react-icons/fa';
 import type { DiaTablero } from '@/Funciones/ApiPedidos/apiFmc';
-import { construirDatosRutas, escalaCincuenta, RutasTooltip } from './graficoRutas';
+import { construirDatosRutas, escalaCincuenta, RutasTooltip, tickDias } from './graficoRutas';
 import { nombreCedi } from './cedis';
 import '../../FmcPacientesP/estilos.css';
 import '../estilos.css';
@@ -43,12 +43,12 @@ const GraficoCedi: React.FC<Props> = ({ cedi, dias, tope, fechaResaltada, onExpa
       </div>
       <div className="FPL-graficoCuerpo">
         <ResponsiveContainer width="100%" height={150}>
-          <BarChart data={datos} margin={{ top: 6, right: 4, left: -22, bottom: 0 }}
+          <BarChart data={datos} margin={{ top: 6, right: 4, left: -22, bottom: 6 }}
             onClick={(e: any) => {
               const f = e?.activePayload?.[0]?.payload?.fecha;
               if (f) onClicDia(f);
             }}>
-            <XAxis dataKey="dia" tick={{ fontSize: 9 }} interval={1} />
+            <XAxis dataKey="dia" tick={tickDias(datos, 9)} interval={1} />
             <CartesianGrid stroke="#e2e6ea" strokeDasharray="3 3" vertical={false} />
             <YAxis tick={{ fontSize: 9 }} allowDecimals={false} domain={[0, techo]} ticks={ticks} />
             <Tooltip

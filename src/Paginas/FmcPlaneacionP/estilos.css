@@ -157,6 +157,30 @@
 
 /* ── Calendario mensual (drag & drop) ── */
 .FPL-calendario { margin-top: 8px; }
+
+/* ── Skeleton de carga (2026-12-17): shimmer CSS sin librerías, mismo patrón
+   de IndicadoresOtrosCostosP. Ocupa el espacio del contenido real (gráficos
+   + calendario) para que la página no salte al llegar los datos. ── */
+.FPL-skel {
+  background: linear-gradient(90deg, #edf0f4 25%, #f7f9fb 50%, #edf0f4 75%);
+  background-size: 200% 100%;
+  animation: FPL-shimmer 1.4s ease-in-out infinite;
+  border-radius: 8px;
+}
+@keyframes FPL-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.FPL-skelTitulo { height: 13px; width: 92px; }
+.FPL-skelChip { height: 15px; width: 48px; border-radius: 12px; margin-left: auto; }
+.FPL-skelGrafico { height: 150px; margin-top: 6px; }
+.FPL-skelDiaHead { height: 14px; margin: 4px 6px; }
+.FPL-skelCelda {
+  min-height: 58px; border-radius: 7px;
+  background: linear-gradient(90deg, #f1f4f6 25%, #f8fafb 50%, #f1f4f6 75%);
+  background-size: 200% 100%;
+  animation: FPL-shimmer 1.4s ease-in-out infinite;
+}
 .FPL-calHead, .FPL-calGrid {
   display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px;
 }
@@ -197,16 +221,25 @@
 .FPL-celda--noDespachable { background: #ececec; border-color: #dcdcdc; }
 .FPL-celda--resaltada { border-color: #1e6e63; box-shadow: 0 0 0 2px rgba(30, 110, 99, 0.25); }
 .FPL-celda--sobre { border-color: #f0ad4e; box-shadow: 0 0 0 2px rgba(240, 173, 78, 0.35); }
+/* (2026-12-17) Sombreado REAL de domingos/festivos en el calendario del panel:
+   la marca genérica de arriba la pisaba .FPL-diaCalCelda (background #fff,
+   definida más abajo) y los días quedaban blancos. Tinte rojo suave + número
+   rojo — mismo lenguaje del eje X del gráfico. */
+.FPL-diaCalCelda.FPL-celda--noDespachable { background: #f7e3e2; border-color: #e5b5b3; }
+.FPL-diaCalCelda.FPL-celda--noDespachable b { color: #c0392b; }
 
 .FPL-celdaHead { display: flex; align-items: center; gap: 4px; min-width: 0; }
 /* (2026-12-16) Ampliar día = DOBLE CLIC en la celda (sin botón). */
 .FPL-celda { cursor: default; }
 .FPL-celda:not(.FPL-celda--vacia):hover { border-color: #b8ccd2; }
-.FPL-diaNum { font-weight: 700; font-size: 11px; color: #35505a; }
+/* (2026-12-17) El número del día pasa a secundario (más pequeño y gris): el
+   protagonista visual es el CONTADOR de pacientes, no la fecha — evitar
+   confusión entre los dos números de la celda. */
+.FPL-diaNum { font-weight: 600; font-size: 9.5px; color: #7d929b; }
 .FPL-marcaNoDespachable { font-size: 9px; color: #b0862a; font-weight: 700; }
 .FPL-contador {
-  margin-left: auto; background: #eef4f3; color: #00564e; font-size: 10px;
-  font-weight: 700; border-radius: 9px; padding: 0 6px; flex: none;
+  margin-left: auto; background: #eef4f3; color: #00564e; font-size: 11.5px;
+  font-weight: 800; border-radius: 9px; padding: 0 7px; flex: none;
 }
 .FPL-contador--rojo { background: #fdecea; color: #a02922; }
 
@@ -232,9 +265,31 @@
 .FPL-chip--ruta-7  { background: #eceff1; color: #455a64; }
 
 /* ── Modal gráfico ampliado ── */
-.FPL-modalGrafico { width: min(920px, 94vw); }
+.FPL-modalGrafico { width: min(1080px, 94vw); }
 .FPL-graficoGrande { margin: 12px 0 4px; min-width: 0; }
 .FPL-detalleDia h4 { margin: 10px 0 6px; text-transform: capitalize; color: #22343c; }
+/* (2026-12-17) Filtro de ruta del gráfico ampliado + título del día elegido. */
+.FPL-filtroRutaGrafico { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.FPL-filtroRutaGrafico label { font-size: 12px; font-weight: 700; color: #4b5563; }
+.FPL-filtroRutaGrafico .FP-select { width: auto; min-width: 170px; }
+.FPL-chip--ruta-filtro {
+  background: #fff; border-width: 1.5px; border-style: solid; font-weight: 700;
+}
+.FPL-tituloDiaElegido {
+  margin: 16px 0 8px; font-size: 13px; text-transform: uppercase;
+  letter-spacing: 0.03em; color: #374151;
+}
+/* (2026-12-17) Al hacer clic en una barra del gráfico ampliado se expanden las
+   RUTAS del día con SU COLOR del gráfico (antes era la tabla de pacientes). */
+.FPL-rutasDia { display: flex; flex-wrap: wrap; gap: 8px; }
+.FPL-rutaDiaCard {
+  display: inline-flex; align-items: center; gap: 7px;
+  background: #fff; border: 1px solid #e2e9ec; border-radius: 8px;
+  padding: 5px 12px; font-size: 12.5px;
+}
+.FPL-rutaDiaCard i { width: 13px; height: 13px; border-radius: 3.5px; flex: none; }
+.FPL-rutaDiaCard b { color: #22343c; }
+.FPL-rutaDiaCard span { color: #5b6f77; font-weight: 700; }
 
 /* ── Modal generar mes ── */
 .FPL-modalGenerar { width: min(820px, 94vw); }
@@ -256,11 +311,21 @@
 .FPL-chipTope--mes { background: #f0fdf2; color: #14532d; }
 
 /* ── Día ampliado: día a la izquierda, calendario a la derecha ── */
+/* (2026-12-17) El modal YA NO scrollea como un todo: con muchas rutas, el
+   calendario quedaba fuera de vista al bajar y el drag no llegaba nunca a él.
+   El cuerpo (PanelDia, compartido con el gráfico ampliado) es un grid de dos
+   columnas donde cada una scrollea INDEPENDIENTE (min-height:0 +
+   overflow-y:auto) y el calendario queda fijo a la derecha siempre visible. */
 .FPL-modalDia {
-  width: min(1080px, 96vw); max-height: 92vh; overflow-y: auto;
-  display: grid; grid-template-columns: minmax(320px, 1.2fr) minmax(260px, 1fr);
-  gap: 18px;
+  width: min(1080px, 96vw); max-height: 92vh; overflow: hidden;
+  display: flex; flex-direction: column;
 }
+.FPL-panelDia {
+  display: grid; grid-template-columns: minmax(320px, 1.2fr) minmax(260px, 1fr);
+  gap: 18px; min-height: 0; flex: 1;
+}
+.FPL-diaPanel { min-height: 0; overflow-y: auto; padding-right: 4px; }
+.FPL-diaCalendario { min-height: 0; }
 .FPL-diaTitulo { text-transform: capitalize; margin-bottom: 4px; }
 .FPL-diaMeta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .FPL-diaTotal {
@@ -292,15 +357,17 @@
   min-height: 44px; padding: 3px 5px; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 1px; font-size: 12px; min-width: 0;
 }
-.FPL-diaCalCelda b { color: #35505a; }
+/* (2026-12-17) Número del día secundario (gris, pequeño) y total de pacientes
+   protagonista — misma jerarquía que el calendario principal. */
+.FPL-diaCalCelda b { color: #7d929b; font-size: 10px; font-weight: 600; }
 .FPL-diaCalCelda--origen { border-color: #1e6e63; box-shadow: 0 0 0 2px rgba(30,110,99,0.25); }
-.FPL-diaCalTotal { font-size: 10px; color: #5b6f77; font-weight: 700; }
+.FPL-diaCalTotal { font-size: 12px; color: #00564e; font-weight: 800; }
 .FPL-diaLeyenda {
   display: flex; gap: 14px; margin-top: 8px; font-size: 11px; color: #5b6f77;
 }
 .FPL-diaLeyenda span { display: flex; align-items: center; gap: 4px; }
 .FPL-leyOrigen { width: 10px; height: 10px; border-radius: 3px; border: 2px solid #1e6e63; display: inline-block; }
-.FPL-leyNoDesp { width: 10px; height: 10px; border-radius: 3px; background: #ececec; border: 1px solid #dcdcdc; display: inline-block; }
+.FPL-leyNoDesp { width: 10px; height: 10px; border-radius: 3px; background: #f7e3e2; border: 1px solid #e5b5b3; display: inline-block; }
 
 /* ── Indicador de movimiento en curso (Lottie) ──
    Encima de los modales (FP-overlay = 9999) pero DEBAJO de SweetAlert
@@ -325,5 +392,9 @@
     overflow-x: auto;
   }
   .FPL-graficos { grid-template-columns: 1fr; }
-  .FPL-modalDia { grid-template-columns: 1fr; }
+  /* En móvil (1 columna) se restaura el scroll del modal completo: las
+     columnas apiladas no pueden scrollear por separado. */
+  .FPL-modalDia { overflow-y: auto; }
+  .FPL-panelDia { grid-template-columns: 1fr; }
+  .FPL-diaPanel { overflow: visible; }
 }

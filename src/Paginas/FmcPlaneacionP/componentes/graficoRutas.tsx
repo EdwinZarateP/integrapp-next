@@ -56,6 +56,24 @@ export const construirDatosRutas = (dias: DiaTablero[], cedi: string) => {
   return { datos, rutas: listaRutas, colorDe };
 };
 
+/** Tick del eje X que pinta de ROJO (y en negrita) el número de los días NO
+ *  despachables (domingo/festivo) — se ve de un golpe dónde no arrastrar
+ *  pacientes. Fábrica: recibe los datos del gráfico para resolver la bandera
+ *  de cada día y el tamaño de letra del eje. El +4 separa el número de la
+ *  raya del eje (el tick custom dibuja la base del texto justo sobre ella). */
+export const tickDias = (datos: DatoRutaDia[], fontSize: number) =>
+  function TickDia(props: any) {
+    const { x, y, payload } = props;
+    const noDespachable = datos.find(d => d.dia === payload.value)?.noDespachable;
+    return (
+      <text x={x} y={y + 4} textAnchor="middle" fontSize={fontSize}
+        fill={noDespachable ? '#d9534f' : '#35505a'}
+        fontWeight={noDespachable ? 700 : 400}>
+        {payload.value}
+      </text>
+    );
+  };
+
 type PropsTooltip = {
   active?: boolean;
   payload?: any[];
@@ -68,7 +86,11 @@ type PropsTooltip = {
 export const RutasTooltip: React.FC<PropsTooltip> = ({ active, payload, rutas, colorDe, cediNombre }) => {
   if (!active || !payload?.length) return null;
   const fila = payload[0].payload as DatoRutaDia;
-  const conPacientes = rutas.filter(r => Number(fila[r] || 0) > 0);
+  // De MAYOR a menor cantidad de pacientes (empate → alfabético), para leer de
+  // un golpe qué ruta pesa más ese día (2026-12-17, pedido del usuario).
+  const conPacientes = rutas
+    .filter(r => Number(fila[r] || 0) > 0)
+    .sort((a, b) => Number(fila[b] || 0) - Number(fila[a] || 0) || a.localeCompare(b));
   return (
     <div className="FPL-tooltip">
       <b>Día {fila.dia} · {fila.total} paciente{fila.total === 1 ? '' : 's'} de {cediNombre}</b>
