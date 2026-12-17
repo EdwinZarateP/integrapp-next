@@ -190,6 +190,13 @@
 }
 .FPL-calGrid { align-items: stretch; }
 .FPL-calGrid--arrastrando .FPL-celda:not(.FPL-celda--vacia) { cursor: copy; }
+/* (2026-12-17) Alcance máximo 3 días: mientras se arrastra, los días fuera de
+   alcance se atenúan, no reciben hover de soltar ni aceptan el drop. */
+.FPL-celda--fueraAlcance { opacity: 0.45; }
+.FPL-calGrid--arrastrando .FPL-celda.FPL-celda--fueraAlcance { cursor: not-allowed; }
+.FPL-calGrid--arrastrando .FPL-celda--fueraAlcance:hover { border-color: #e8edf0; }
+.FPL-diaCalCelda--fueraAlcance { opacity: 0.45; }
+.FPL-calGrid--arrastrando .FPL-diaCalCelda.FPL-diaCalCelda--fueraAlcance { cursor: not-allowed; }
 
 /* Celdas APLANADAS (2026-12-16): máximo ~2 filas de contenido, menos
    relleno y chips más discretos — el detalle vive en el día ampliado. */

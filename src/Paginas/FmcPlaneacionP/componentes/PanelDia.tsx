@@ -12,7 +12,7 @@ import { useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import type { DiaTablero, TableroPlaneacion } from '@/Funciones/ApiPedidos/apiFmc';
-import { hashRuta } from './rutas';
+import { hashRuta, dentroDeAlcance } from './rutas';
 import { nombreCedi } from './cedis';
 import type { ArrastreOrigen } from './TableroCalendario';
 import '../../FmcPacientesP/estilos.css';
@@ -144,6 +144,10 @@ const PanelDia: React.FC<Props> = ({ tablero, fecha, moviendo, soloLectura = fal
             const num = Number(c.fecha.slice(8, 10));
             const noDespachable = c.domingo || c.festivo;
             const esOrigen = c.fecha === fecha;
+            // (2026-12-17) Alcance máximo 3 días DESPACHABLES (domingos/festivos
+            // no cuentan): fuera de alcance no acepta drop.
+            const fueraAlcance = Boolean(arrastrando)
+              && !dentroDeAlcance(tablero.dias, arrastrando!.fecha, c.fecha);
             return (
               <div
                 key={c.fecha}
@@ -152,13 +156,14 @@ const PanelDia: React.FC<Props> = ({ tablero, fecha, moviendo, soloLectura = fal
                   noDespachable ? 'FPL-celda--noDespachable' : '',
                   esOrigen ? 'FPL-diaCalCelda--origen' : '',
                   sobreFecha === c.fecha && arrastrando ? 'FPL-celda--sobre' : '',
+                  fueraAlcance ? 'FPL-diaCalCelda--fueraAlcance' : '',
                 ].join(' ')}
-                onDragOver={e => { if (!soloLectura && arrastrando) { e.preventDefault(); setSobreFecha(c.fecha); } }}
+                onDragOver={e => { if (!soloLectura && arrastrando && !fueraAlcance) { e.preventDefault(); setSobreFecha(c.fecha); } }}
                 onDragLeave={() => setSobreFecha(f => (f === c.fecha ? null : f))}
                 onDrop={e => {
                   e.preventDefault();
                   setSobreFecha(null);
-                  if (!soloLectura && arrastrando && !esOrigen) { onSoltar(c, arrastrando); setArrastrando(null); }
+                  if (!soloLectura && arrastrando && !esOrigen && !fueraAlcance) { onSoltar(c, arrastrando); setArrastrando(null); }
                 }}>
                 <b>{num}</b>
                 {c.total > 0 && (

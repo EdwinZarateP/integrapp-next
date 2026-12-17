@@ -48,6 +48,7 @@ import type { DiaTablero, TableroPlaneacion } from '@/Funciones/ApiPedidos/apiFm
 import { trackAccion } from '@/Funciones/telemetriaApp';
 import { swalImportacionBloqueada } from '@/Funciones/swalImportacion';
 import { nombreCedi, ordenarCedis } from './componentes/cedis';
+import { MAX_DIAS_MOVIMIENTO, distanciaDespachable, dentroDeAlcance } from './componentes/rutas';
 import '../FmcPacientesP/estilos.css';
 import './estilos.css';
 
@@ -133,6 +134,20 @@ const FmcPlaneacionP: React.FC = () => {
   const soltar = async (dia: DiaTablero, origen: ArrastreOrigen) => {
     if (moviendo) return;
     if (origen.disponibles < 1) return;
+    // (2026-12-17) Regla de alcance: máximo 3 días DESPACHABLES de distancia,
+    // sin contar domingos ni festivos (el backend también lo valida en /mover
+    // y /mover-varios — esto evita el viaje).
+    if (tablero && !dentroDeAlcance(tablero.dias, origen.fecha, dia.fecha)) {
+      const dias = distanciaDespachable(tablero.dias, origen.fecha, dia.fecha);
+      Swal.fire(
+        'Movimiento no permitido',
+        `Solo se puede mover hasta <b>${MAX_DIAS_MOVIMIENTO} días</b> de distancia `
+        + `(sin contar domingos ni festivos): `
+        + `del ${fmtFecha(origen.fecha)} al ${fmtFecha(dia.fecha)} son <b>${dias} días despachables</b>.`,
+        'warning',
+      );
+      return;
+    }
 
     // Avisos (domingo/festivo, tope) dentro del MISMO diálogo de cantidad.
     const topes = tablero?.topes || {};

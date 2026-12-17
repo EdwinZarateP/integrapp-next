@@ -1356,3 +1356,45 @@ Hoja de estilos PROPIA `IOC-*` (deja de importar los css de OtrosCostosP/Indicad
 ### (2026-12-16, 16) Indicadores OC: el gráfico de duración nombra el ÁREA
 
 «Duración promedio por área» (antes «por tramo»): las barras dicen **Operativo / Aprobación / Trámite Vulcano / Pago** — los mismos nombres de las tarjetas de pendientes y los tabs (no el tramo técnico «Trámite → Pago»). El tooltip y la nota del cuello muestran el `detalle`: el tramo que mide y quién lo ejecuta (ej. «Trámite OK → pago registrado (lo registra Financiero)»). El tile del resumen y la sección «Cuellos» usan el mismo vocabulario («área más lenta del ciclo»). Backend en `integrappi/README.md` (2026-12-16, 17).
+
+---
+
+## 2026-12-17 — Planeación FMC: ronda de UX del gráfico ampliado y del día ampliado (TODO solo frontend)
+
+### (2026-12-17, 1) Refactor `PanelDia`: el cuerpo del día ampliado es un componente COMPARTIDO
+
+El cuerpo del `ModalDiaAmpliado` (rutas y ciudades arrastrables a la izquierda + calendario del mes como zona de soltar a la derecha) se extrajo a `componentes/PanelDia.tsx`. `ModalDiaAmpliado` quedó como chrome (overlay + modal + Cerrar) alrededor del panel, y el **gráfico ampliado por CEDI también lo usa** (clic en una barra → el día se expande ABAJO del gráfico con el mismo drag & drop). Cualquier mejora al panel queda automáticamente en los dos.
+
+### (2026-12-17, 2) Fix scroll del día ampliado: columnas independientes, calendario SIEMPRE visible
+
+**Problema**: `.FPL-modalDia` scrolleaba como un TODO (`overflow-y: auto`); con muchas rutas, al bajar por la izquierda el calendario quedaba fuera de vista y el drag (HTML5 nativo, sin scroll manual) nunca llegaba a él. **Fix**: el modal es `flex column` + `overflow: hidden` y el nuevo `.FPL-panelDia` es el grid de 2 columnas; la izquierda (`.FPL-diaPanel`) scrollea sola (`min-height: 0; overflow-y: auto`) y el calendario queda FIJO a la derecha. En móvil (≤900px, columna única) se restaura el scroll del modal completo. Chrome/Edge sí auto-scrollea una columna individual durante el drag.
+
+### (2026-12-17, 3) Gráfico ampliado: FILTRO DE RUTA + clic en barra abre el panel de arrastre
+
+- **Filtro de Ruta** (dropdown `TODAS LAS RUTAS` + las del CEDI, `.FPL-filtroRutaGrafico`): deja el gráfico solo con las barras de la elegida (su color), recalcula escala Y y tope, oculta la leyenda y muestra un chip con el color de la ruta. `RutasTooltip` recibe `rutasVisibles`.
+- **Clic en una barra** abre debajo el `PanelDia` de ese día (título «Día elegido — arrastre sus grupos a otro día») — reemplazó a la lista estática de rutas del 12-17 anterior. Segundo clic la recoge. El modal pasa de `dias` a recibir `tablero` + `moviendo` + `soloLectura` + `onSoltar` (mismo `soltar` de la página → el Swal de «¿cuántos?» y la refrescada funcionan igual). Modal ensanchado a 1080px.
+- Los movimientos hechos desde aquí refrescan el tablero (`cargarTablero`) con el modal abierto.
+
+### (2026-12-17, 4) Días NO despachables en ROJO en el eje X de los gráficos
+
+`tickDias(datos, fontSize)` en `graficoRutas.tsx`: tick custom del XAxis que pinta el número del día **rojo `#d9534f` + negrita** cuando `noDespachable` (domingo/festivo — la bandera ya venía en `construirDatosRutas`). Aplica a los mini-gráficos (9px) y al ampliado (11px, con la frase explicativa en el hint). El número se dibuja a `y + 4` con margen inferior del gráfico aumentado (6/8px) para que no quede pegado a la raya ni se recorte.
+
+### (2026-12-17, 5) Tooltip del gráfico ordenado por cantidad
+
+`RutasTooltip` ordena las rutas del día de **mayor a menor pacientes** (empate → alfabético) — al pararse en una barra se lee primero la ruta que más pesa.
+
+### (2026-12-17, 6) Sombreado REAL de domingos/festivos en el calendario del panel
+
+**Bug**: `.FPL-celda--noDespachable` (gris `#ececec`) era pisada por `.FPL-diaCalCelda { background: #fff }` definida DESPUÉS en el CSS — los días del mini-calendario se veían blancos. Fix por especificidad: `.FPL-diaCalCelda.FPL-celda--noDespachable` con **tinte rojo suave `#f7e3e2` + número rojo** (mismo lenguaje del eje X rojo); leyenda al mismo tono.
+
+### (2026-12-17, 7) Jerarquía de números en las celdas: el día pasa a secundario
+
+El número del día y el contador de pacientes se confundían. Calendario principal: día 11px negrita → **9.5px peso 600 gris `#7d929b`**; contador 10px → **11.5px peso 800**. Mini-calendario del panel: día → 10px gris; total → **12px peso 800 verde `#00564e`**.
+
+### (2026-12-17, 8) Skeleton de carga de `/FmcPlaneacion`
+
+`componentes/SkeletonPlaneacion.tsx` (shimmer CSS sin librerías, patrón de IndicadoresOtrosCostosP, `aria-hidden`): 5 cards de mini-gráfico (título + chip + bloque 150px) + calendario de 7 cabeceras y 35 celdas con el MISMO `min-height: 58px` que las reales — la página no salta al llegar los datos. Se muestra solo en la primera carga (`cargando && !tablero`); en re-consultas (mes/filtros) **el tablero anterior queda pintado** — `TableroCalendario` ya no reemplaza el calendario por «Cargando el tablero…» (prop `cargando` eliminada). Deploy SOLO frontend.
+
+### (2026-12-17, 9) Alcance máximo de 3 DÍAS DESPACHABLES por movimiento
+
+Regla del usuario: no se puede mover a más de 3 días despachables de distancia (del 5 al 9 ene-2027 = 4 despachables → prohibido); **domingos y festivos del rango no cuentan** (cruzar un domingo largo no consume alcance). Helpers en `componentes/rutas.ts` (`MAX_DIAS_MOVIMIENTO`, `distanciaDespachable`, `dentroDeAlcance` — usa las banderas `domingo`/`festivo` de `tablero.dias`; fecha fuera del tablero descuenta solo domingos) en tres capas: (1) **blindaje visual** — mientras se arrastra, las celdas fuera de alcance se atenúan (`FPL-celda--fueraAlcance` / `FPL-diaCalCelda--fueraAlcance`, opacity .45 + cursor not-allowed) y NO aceptan el drop (dragOver sin preventDefault), tanto en `TableroCalendario` como en el calendario del `PanelDia`; (2) **guard en `soltar`** con Swal que explica los días despachables; (3) el **backend valida de verdad** con la misma aritmética (422 en `/mover` y `/mover-varios` — ver `integrappi/README.md` 2026-12-17). Deploy backend PRIMERO.

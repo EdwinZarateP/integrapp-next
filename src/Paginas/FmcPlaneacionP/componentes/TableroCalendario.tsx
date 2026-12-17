@@ -8,7 +8,7 @@
 
 import { useState } from 'react';
 import type { DiaTablero, TableroPlaneacion } from '@/Funciones/ApiPedidos/apiFmc';
-import { hashRuta } from './rutas';
+import { hashRuta, dentroDeAlcance } from './rutas';
 import { nombreCedi } from './cedis';
 import '../../FmcPacientesP/estilos.css';
 import '../estilos.css';
@@ -92,6 +92,10 @@ const TableroCalendario: React.FC<Props> = ({ tablero, moviendo, soloLectura = f
           const noDespachable = dia.domingo || dia.festivo;
           const excede = excedeTope(dia);
           const rutasDia = agruparPorRuta(dia.pacientes);
+          // (2026-12-17) Alcance máximo 3 días DESPACHABLES (domingos/festivos
+          // no cuentan): los días fuera de alcance se atenúan y no aceptan drop.
+          const fueraAlcance = Boolean(arrastrando)
+            && !dentroDeAlcance(tablero.dias, arrastrando!.fecha, dia.fecha);
           return (
             <div
               key={dia.fecha}
@@ -100,13 +104,14 @@ const TableroCalendario: React.FC<Props> = ({ tablero, moviendo, soloLectura = f
                 noDespachable ? 'FPL-celda--noDespachable' : '',
                 fechaResaltada === dia.fecha ? 'FPL-celda--resaltada' : '',
                 sobreFecha === dia.fecha && arrastrando ? 'FPL-celda--sobre' : '',
+                fueraAlcance ? 'FPL-celda--fueraAlcance' : '',
               ].join(' ')}
-              onDragOver={e => { if (!soloLectura && arrastrando) { e.preventDefault(); setSobreFecha(dia.fecha); } }}
+              onDragOver={e => { if (!soloLectura && arrastrando && !fueraAlcance) { e.preventDefault(); setSobreFecha(dia.fecha); } }}
               onDragLeave={() => setSobreFecha(f => (f === dia.fecha ? null : f))}
               onDrop={e => {
                 e.preventDefault();
                 setSobreFecha(null);
-                if (!soloLectura && arrastrando) { onSoltar(dia, arrastrando); setArrastrando(null); }
+                if (!soloLectura && arrastrando && !fueraAlcance) { onSoltar(dia, arrastrando); setArrastrando(null); }
               }}
               onClick={() => fechaResaltada === dia.fecha && onQuitarResalte()}
               onDoubleClick={e => { e.stopPropagation(); onAbrirDia(dia.fecha); }}
