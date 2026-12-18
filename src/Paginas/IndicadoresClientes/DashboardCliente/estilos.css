@@ -189,17 +189,18 @@
 }
 .DC-filtrosToggleFlecha { transition: transform 200ms ease-out; }
 
-/* Breadcrumb de período: niveles anteriores clicables (volver), último =
-   ubicación actual. Discreto: texto pequeño, sin cajas. */
+/* Breadcrumb de período (2026-12-18): SOLO navegación, diferenciada de los
+   chips de filtros — texto plano pequeño y gris, sin cajas ni divisores. */
 .DC-breadcrumb {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 0.3rem 1.2rem 0.55rem;
+  padding: 0.15rem 1.25rem 0.45rem;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.45rem;
-  font-size: 0.8rem;
+  font-size: 0.75rem;
+  color: #8794a8;
 }
 .DC-bcRuta {
   display: flex;
@@ -217,59 +218,19 @@
   padding: 2px;
   font: inherit;
   font-weight: 600;
-  color: #2a78d6;
+  color: #7c8aa0;
   cursor: pointer;
   border-radius: 4px;
 }
-.DC-bcLink:hover { text-decoration: underline; }
-.DC-bcSep { color: #94a3b8; user-select: none; }
+.DC-bcLink:hover { color: #0f1928; text-decoration: underline; }
+.DC-bcSep { color: #b6c2d2; user-select: none; }
 .DC-bcActual {
-  color: #0f1928;
+  color: #334155;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
 }
-.DC-bcChips { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; }
-.DC-bcChips::before {
-  content: '';
-  width: 1px;
-  height: 14px;
-  background: #d7dde8;
-  margin-right: 0.1rem;
-}
-
-/* Chips de filtros no-período (cliente / trazabilidad) — removibles */
-.DC-miga {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  background: #eef2f7;
-  border: 1px solid #d3dce8;
-  border-radius: 999px;
-  padding: 0.22rem 0.7rem;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #0f1928;
-  cursor: pointer;
-  max-width: 220px;
-  white-space: nowrap;
-  overflow: hidden;
-  transition: background 0.15s, border-color 0.15s;
-}
-
-.DC-miga:hover {
-  background: #fde8e8;
-  border-color: #e3a1a1;
-}
-
-.DC-migaX {
-  color: #9aa7b8;
-  font-size: 0.7rem;
-  font-weight: 700;
-}
-
-.DC-miga:hover .DC-migaX { color: #b91c1c; }
 
 /* Ítems de leyenda con tooltip (title) en vez de paréntesis */
 .DC-leyendaItem { cursor: help; border-bottom: 1px dotted #b6c2d2; }
@@ -483,15 +444,16 @@
 .DC-portalClaro .DC-otLeyendaTodo { color: var(--ea-info); }
 .DC-portalClaro .DC-otLeyendaTodo:hover { color: #0369A1; }
 
-/* Migas de filtros (chips removibles): neutras, hover suave peligro */
-.DC-portalClaro .DC-miga {
+/* (2026-12-18) Chips de filtros activos + miga: tema claro del portal */
+.DC-portalClaro .DC-chipFiltro {
   background: #F3F4F6;
   border-color: var(--ea-border);
   color: var(--ea-text-primary);
 }
-.DC-portalClaro .DC-miga:hover { background: #FEE2E2; border-color: #FECACA; }
-.DC-portalClaro .DC-migaX { color: var(--ea-text-muted); }
-.DC-portalClaro .DC-miga:hover .DC-migaX { color: #B91C1C; }
+.DC-portalClaro .DC-chipFiltro:hover { background: #FEE2E2; border-color: #FECACA; }
+.DC-portalClaro .DC-chipFiltroCat { color: var(--ea-text-muted); }
+.DC-portalClaro .DC-chipFiltroX { color: var(--ea-text-muted); }
+.DC-portalClaro .DC-chipFiltro:hover .DC-chipFiltroX { color: #B91C1C; }
 .DC-portalClaro .DC-bcActual { color: var(--ea-text-primary); }
 .DC-portalClaro .DC-otChip { border-color: var(--ea-border); color: var(--ea-text-secondary); }
 .DC-portalClaro .DC-otChip:focus-visible { outline-color: var(--ea-primary); }
@@ -568,6 +530,80 @@
 }
 .DC-otCampoBarra { display: block; height: 100%; border-radius: 999px; }
 .DC-otCampoDetalle { font-size: 0.72rem; color: #64748b; text-align: left; }
+
+/* (2026-12-18) Barras de «On Time por destinatario» clicables → modal de
+   clientes (solo destinatario; ciudad no interactúa). */
+.DC-otCampoBarraClic { cursor: pointer; }
+.DC-otCampoBarraClic:hover { filter: brightness(1.08); }
+/* Botón «👥 Ver clientes» del detalle expandido en móvil */
+.DC-otCampoVerClientes {
+  display: inline-block;
+  margin-top: 0.35rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-weight: 700;
+  font-size: 0.72rem;
+}
+.DC-otCampoVerClientes:hover { background: #e0e7ff; }
+
+/* (2026-12-18) Modal «clientes del destinatario» — mismo overlay del detalle
+   del día; el cuerpo aloja las barras por cliente. */
+.DC-destModalGrafico { padding: 0.8rem 1rem 1rem; }
+.DC-destModalGrafico .IG-graficoSub { margin-bottom: 0.4rem; }
+
+/* (2026-12-18) Los DOS gráficos de On Time por período (despacho y promesa)
+   lado a lado en pantallas grandes; apilados por debajo de 1200px. Los hijos
+   necesitan min-width:0 para que los ResponsiveContainer no estiren la celda
+   (misma trampa del portalGrid). */
+.DC-otDualGrid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.2rem;
+  align-items: stretch;
+}
+.DC-otDualGrid > * { min-width: 0; }
+@media (min-width: 1200px) {
+  .DC-otDualGrid { grid-template-columns: 1fr 1fr; }
+}
+/* (2026-12-18) Ejes X al MISMO nivel en los dos gráficos: el de despacho
+   tiene botón de Excel en el header (más alto) y corría el plot hacia abajo.
+   Header de altura uniforme + contenidos alineados al tope. */
+.DC-otDualGrid .IG-graficoHeader { min-height: 48px; align-items: center; }
+.DC-otDualGrid .IG-graficoAcciones { align-items: center; }
+
+/* (2026-12-18) Toggle global «OT: Ajustado | Ácido» del panel de filtros —
+   selector segmentado propio (DC-segmentoOT), ya sin IG-toggle*. */
+.DC-filtroOTModo { align-items: stretch; }
+
+/* (2026-12-18) Botón «⇄ OT ácido» del On Time vs meta: voltea el gráfico
+   entre el cálculo oficial (ajustado, de primeras) y el de antes del ajuste
+   de la cita (ácido). Activo = tinte ácido (ámbar oscuro). */
+.DC-botonVoltearOT {
+  border: 1px solid var(--ea-border, #dbe2ea);
+  border-radius: 8px;
+  background: #fff;
+  color: #0f1928;
+  font-weight: 700;
+  font-size: 0.75rem;
+  padding: 0.35rem 0.7rem;
+  cursor: pointer;
+}
+.DC-botonVoltearOT:hover { border-color: #854D0E; }
+.DC-botonVoltearOTAcido { background: #FEF3C7; border-color: #854D0E; color: #854D0E; }
+/* Badge «OT ácido» del título */
+.DC-badgeAcido { background: #FEF3C7 !important; color: #854D0E !important; }
+/* Efecto de «volta» al alternar el modo (re-monte por key): gira levemente
+   sobre Y mientras hace el fade del DC-swapOT — respeta reduced-motion. */
+.DC-voltearOT { transform-origin: center; animation: DC-voltearOT 420ms ease-out; }
+@keyframes DC-voltearOT {
+  0% { opacity: 0; transform: perspective(1200px) rotateY(28deg) scale(0.97); }
+  100% { opacity: 1; transform: perspective(1200px) rotateY(0deg) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .DC-voltearOT { animation: none; }
+}
 
 /* ── (2026-10-30) Pestañas del portal: Gerenciales / Operación / Trazabilidad
    (sistema de diseño Integra desde 2026-11-05: contenedor blanco con borde
@@ -699,17 +735,116 @@
 
 .DC-opResultado { display: flex; flex-direction: column; gap: 0.9rem; }
 
-/* (2026-10-30, v2) RESUMEN: destino (principal) + estado actual (badge) —
-   escritorio en fila (nombre a la izq., estado a la der.), móvil apilado. */
+/* (2026-12-18, rediseño) RESUMEN en TRES bloques sobre superficie neutra
+   (sin degradado verde): Destino · Estado actual · Cumplimiento (ajustado |
+   ácido en paralelo). Escritorio: grid proporcional; móvil: apilado (media
+   query de abajo). */
 .DC-opResumen {
-  display: flex;
-  align-items: stretch;
-  gap: 1rem;
-  background: linear-gradient(135deg, var(--ea-secondary-light) 0%, #ffffff 100%);
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr 1.5fr;
+  gap: 1.1rem;
+  background: #fff;
   border: 1px solid var(--ea-border);
-  border-left: 4px solid var(--ea-secondary);
   border-radius: 10px;
   padding: 0.85rem 1.1rem;
+}
+.DC-opBloque { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; min-width: 0; }
+.DC-opBloqueTitulo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.65rem;
+  font-weight: 800;
+  color: #7c8aa0;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.DC-opBloqueTitulo svg { font-size: 0.7rem; }
+
+/* B1 · Destino: nombre contenido (sin mayúsculas gritonas — el TMS manda
+   TODO EN CAPS y se normaliza a Title Case desde el JSX) y tags discretas. */
+.DC-opDestNombre {
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: #0f1928;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.DC-opTags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: auto; }
+.DC-opTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  background: #f4f6fa;
+  border: 1px solid #e6ebf2;
+  border-radius: 999px;
+  padding: 0.18rem 0.6rem;
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: #334155;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.DC-opTag svg { color: #7c8aa0; flex: none; }
+.DC-opTagCiudad, .DC-opTagPlaca { background: #eff6fc; border-color: #dbeafe; color: #1d4f8c; }
+.DC-opTagPlaca { font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+.DC-opTagEta { background: #fef9c3; border-color: #f2d20066; color: #854d0e; font-variant-numeric: tabular-nums; cursor: help; }
+
+/* B2 · Estado actual: badge protagonista, fecha debajo en tipografía
+   secundaria — alineado a la izquierda (nada forzado a la derecha). */
+.DC-opBadgeEstado {
+  display: inline-block;
+  border-radius: 8px;
+  padding: 0.32rem 0.8rem;
+  font-size: 0.86rem;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.DC-opBadgeOk { background: #D1FAE5; border: 1px solid #16A34A; color: #065F46; }
+.DC-opBadgeCurso { background: #FEF9C3; border: 1px solid #F2D20080; color: #854D0E; }
+.DC-opBloqueSub { font-size: 0.73rem; color: #64748b; font-variant-numeric: tabular-nums; }
+
+/* B3 · Cumplimiento: fechas compartidas UNA vez + dos tarjetas paralelas
+   (verde cumple / rojo incumple); explicación completa en el title. */
+.DC-opOTDatos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  font-size: 0.73rem;
+  color: #334155;
+  font-variant-numeric: tabular-nums;
+}
+.DC-opOTDatos b { font-weight: 700; color: #64748b; }
+.DC-opOTRetraso { color: #b91c1c; font-weight: 700; cursor: help; }
+.DC-opOTPar { display: grid; grid-template-columns: 1fr 1fr; gap: 0.55rem; width: 100%; }
+.DC-opOTCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 0.42rem 0.7rem;
+  background: #fafbfd;
+  cursor: help;
+  min-width: 0;
+}
+.DC-opOTCardLbl { font-size: 0.6rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: #7c8aa0; }
+.DC-opOTCardVal { font-size: 0.92rem; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.DC-opOTCardRef { font-size: 0.68rem; color: #64748b; overflow-wrap: anywhere; }
+.DC-opOTCard--ok { border-color: #16a34a66; background: #f0fdf4; }
+.DC-opOTCard--ok .DC-opOTCardVal { color: #065f46; }
+.DC-opOTCard--no { border-color: #dc262666; background: #fef2f2; }
+.DC-opOTCard--no .DC-opOTCardVal { color: #b91c1c; }
+.DC-opOTCard--pend { border-color: #f59e0b66; background: #fffbeb; }
+.DC-opOTCard--pend .DC-opOTCardVal { color: #92400e; }
+.DC-opOTCard--just { border-color: #4a3aa766; background: #f6f3fd; }
+.DC-opOTCard--just .DC-opOTCardVal { color: #4a3aa7; }
+.DC-opOTCard--sin { border-color: #e2e8f0; background: #f8fafc; }
+.DC-opOTCard--sin .DC-opOTCardVal { color: #64748b; }
+/* (2026-12-18) En pantallas grandes el destino gana otro tanto de cuerpo. */
+@media (min-width: 1200px) {
+  .DC-opDestNombre { font-size: 1.34rem; }
 }
 .DC-opResumenDestino {
   flex: 1;
@@ -752,6 +887,9 @@
    de diseño (success/danger); «Justificada» conserva el morado del segmento. */
 .DC-opChipOTOk { background: #D1FAE5; border: 1px solid #16A34A; color: #065F46; }
 .DC-opChipOTNo { background: #FEE2E2; border: 1px solid #DC2626; color: #B91C1C; }
+/* (2026-12-18) «No cumplieron cita»: el día de la cita pero después del cierre
+   de la franja — rosa #DB2777, mismo tono del segmento en el gráfico OT. */
+.DC-opChipOTNoCita { background: #FCE7F3; border: 1px solid #DB2777; color: #BE185D; }
 .DC-opChipOTJust { background: #f3f0fd; border: 1px solid #4a3aa7; color: #4a3aa7; }
 /* (2026-11-10) Guía en curso (sin entrega): «Pendiente»/«Pendiente (vencida)» — fuera del % OT */
 .DC-opChipOTPend { background: #FEF3C7; border: 1px solid #F59E0B; color: #92400E; }
@@ -1310,26 +1448,60 @@
 .DC-detalleDiaTabla .IG-tabla { margin: 0; }
 .DC-detalleDiaTabla thead { position: sticky; top: 0; z-index: 1; }
 
-/* Panel de filtros: UNA fila en escritorio (Filtrar pegado a la derecha);
-   en móvil pasa a grid (media query de abajo). */
+/* Panel de filtros (rediseño 2026-12-18 — compacto, BI-style): UNA fila en
+   escritorio con etiquetas ARRIBA de cada selector (típica pequeña y
+   discreta), alturas/bordes unificados y verde corporativo como color de
+   interacción. En móvil pasa a grid (media query de abajo). */
 .DC-filtrosPanel {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 0.55rem 1.2rem;
+  padding: 0.45rem 1.25rem 0.5rem;
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
+  align-items: flex-end;
+  gap: 0.6rem;
   flex-wrap: wrap;
 }
 
-.DC-filtroGrupo { display: flex; align-items: center; gap: 0.45rem; position: relative; }
-.DC-filtroGrupo > label {
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: #64748b;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+/* Estado de carga discreto: barra fina verde al pie de la sección fija. */
+.DC-filtrosSection.DC-actualizando::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  height: 2px;
+  width: 32%;
+  background: #98c74c;
+  border-radius: 999px;
+  animation: DC-barraCargando 1.1s ease-in-out infinite;
 }
+@keyframes DC-barraCargando {
+  0% { width: 8%; opacity: 0.5; }
+  50% { width: 45%; opacity: 1; }
+  100% { width: 8%; opacity: 0.5; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .DC-filtrosSection.DC-actualizando::after { animation: none; width: 100%; opacity: 0.6; }
+}
+
+/* Etiqueta ARRIBA del control: minúscula, uppercase, gris discreto. */
+.DC-filtroGrupo { display: flex; flex-direction: column; align-items: stretch; gap: 0.18rem; position: relative; }
+.DC-filtroGrupo > label {
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: #7c8aa0;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  white-space: nowrap;
+  padding-left: 2px;
+  line-height: 1;
+}
+/* Ancho por contenido (2026-12-18): año angosto, mes normal, los de texto
+   toman el espacio disponible. */
+.DC-filtroAnio .DC-dropdownFiltroBtn { min-width: 74px; }
+.DC-filtroMes .DC-dropdownFiltroBtn { min-width: 104px; }
+.DC-filtroCliente .DC-dropdownFiltroBtn { min-width: 150px; }
+.DC-filtroDestFinal { flex: 1 1 190px; min-width: 160px; }
+.DC-filtroTipoServ .DC-dropdownFiltroBtn { min-width: 128px; }
 
 .DC-dropdownFiltro { position: relative; }
 
@@ -1338,30 +1510,117 @@
   align-items: center;
   gap: 0.5rem;
   background: #fff;
-  border: 1px solid #d7dde8;
+  border: 1px solid #dfe5ee;
   border-radius: 8px;
-  height: 36px;
-  padding: 0 0.7rem;
-  font-size: 0.82rem;
+  height: 34px;
+  padding: 0 0.65rem;
+  font-size: 0.8rem;
   font-weight: 600;
   color: #0f1928;
   cursor: pointer;
-  min-width: 118px;
+  width: 100%;
   justify-content: space-between;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
-.DC-dropdownFiltroBtn:hover { border-color: #2a78d6; }
+.DC-dropdownFiltroBtn:hover { border-color: #98c74c; }
 .DC-dropdownFiltroBtn:focus-visible,
 .DC-filtrosToggle:focus-visible,
 .DC-botonActualizar:focus-visible,
 .DC-bcLink:focus-visible,
-.DC-miga:focus-visible {
-  outline: 2px solid #2a78d6;
+.DC-chipFiltro:focus-visible,
+.DC-segmentoOTBtn:focus-visible,
+.DC-limpiarFiltros:focus-visible {
+  outline: 2px solid #98c74c;
   outline-offset: 2px;
 }
 
 .DC-dropdownFiltroTexto { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
 .DC-dropdownFiltroFlecha { color: #94a3b8; font-size: 0.7rem; }
+
+/* ── (2026-12-18) Selector segmentado OT Ajustado/Ácido: contenedor neutro,
+   opción activa en verde corporativo — mismo alto que los dropdown (34px). */
+.DC-segmentoOT {
+  display: inline-flex;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f6f8fa;
+  height: 34px;
+}
+.DC-segmentoOTBtn {
+  border: none;
+  background: transparent;
+  padding: 0 0.95rem;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #52607a;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.DC-segmentoOTBtn + .DC-segmentoOTBtn { border-left: 1px solid #dfe5ee; }
+.DC-segmentoOTBtn:hover { color: #0f1928; background: #eef2f6; }
+.DC-segmentoOTBtnActivo {
+  background: #98c74c;
+  color: #0f1928;
+}
+.DC-segmentoOTBtnActivo:hover { background: #8ec045; color: #0f1928; }
+
+/* Botón Filtrar: alineado con los dropdowns (label invisible lo baja a la
+   línea de los controles) — verde corporativo. */
+.DC-filtroAccion { display: flex; flex-direction: column; gap: 0.18rem; margin-left: auto; }
+.DC-filtroAccion > label { visibility: hidden; height: 0.62rem; line-height: 1; }
+
+/* ── (2026-12-18) Fila de FILTROS ACTIVOS como chips: categoría + valor,
+   removibles individualmente + «Limpiar filtros» discreto a la derecha. */
+.DC-filtrosChips {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0.1rem 1.25rem 0.45rem;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.DC-chipFiltro {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: #f4f6fa;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  padding: 0.14rem 0.65rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #0f1928;
+  cursor: pointer;
+  max-width: 300px;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: background 0.15s, border-color 0.15s;
+}
+.DC-chipFiltro:hover { background: #fdecec; border-color: #e8b7b7; }
+.DC-chipFiltroCat {
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #7c8aa0;
+}
+.DC-chipFiltroX { color: #9aa7b8; font-size: 0.68rem; font-weight: 700; }
+.DC-chipFiltro:hover .DC-chipFiltroX { color: #b91c1c; }
+.DC-limpiarFiltros {
+  margin-left: auto;
+  border: none;
+  background: none;
+  padding: 0.2rem 0.3rem;
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #7c8aa0;
+  cursor: pointer;
+}
+.DC-limpiarFiltros:hover { color: #b91c1c; text-decoration: underline; }
 
 .DC-dropdownFiltroLista {
   position: absolute;
@@ -1393,19 +1652,19 @@
 .DC-dropdownFiltroItem.seleccionado { background: #eaf2fd; color: #1d4f8c; }
 
 .DC-botonActualizar {
-  background: #0f1928;
-  color: #fff;
+  background: #98c74c;
+  color: #0f1928;
   border: none;
   border-radius: 8px;
-  height: 36px;
+  height: 34px;
   padding: 0 1.1rem;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 700;
   cursor: pointer;
-  margin-left: auto;
   transition: background 0.15s;
 }
-.DC-botonActualizar:hover { background: #1e3a5f; }
+.DC-botonActualizar:hover { background: #8ec045; }
+.DC-botonActualizar:disabled { background: #cfe3ac; cursor: progress; }
 
 /* ── Main / estados ─────────────────────────────────────── */
 .DC-main {
@@ -1845,6 +2104,8 @@
 
 .DC-guiaChipOTSi { background: #D1FAE5; color: #065F46; }
 .DC-guiaChipOTNo { background: #FEE2E2; color: #B91C1C; }
+/* (2026-12-18) «⏰ Fuera de franja» — chip de «No cumplieron cita» en tablas */
+.DC-guiaChipOTNoCita { background: #FCE7F3; color: #BE185D; }
 /* (2026-11-10) En curso sin entrega: chip «🕒 Pend.»/«🕒 Venc.» — no cuenta en el % OT */
 .DC-guiaChipOTPend { background: #FEF3C7; color: #92400E; }
 .DC-guiaChipOTPendVenc { background: #FFEDD5; color: #9A3412; }
@@ -2099,14 +2360,12 @@
 
 /* ── Responsive ─────────────────────────────────────────── */
 
-/* (2026-11-09) Tablet (≤1024px): el resumen de la guía consulta DESTINO en
-   fila completa y los tres estados (Estado actual / ETA / On Time) bajan a
-   una segunda fila, uno al lado del otro — antes se estrujaban en una sola
-   línea con la ETA nueva. */
+/* (2026-12-18, rediseño) Tablet (≤1024px): Destino y Estado actual en la
+   primera fila; Cumplimiento ocupa fila completa debajo (las dos tarjetas
+   siguen lado a lado). */
 @media (max-width: 1024px) {
-  .DC-opResumen { flex-wrap: wrap; }
-  .DC-opResumenDestino { flex-basis: 100%; }
-  .DC-opEstadoActual { max-width: none; }
+  .DC-opResumen { grid-template-columns: 1.2fr 1fr; }
+  .DC-opBloqueOT { grid-column: 1 / -1; }
 }
 
 @media (max-width: 768px) {
@@ -2151,17 +2410,21 @@
 .DC-filtroCliente,
   .DC-filtroDestFinal,
   .DC-filtroTipoServ,
-  .DC-botonActualizar { grid-column: 1 / -1; }
+  .DC-filtroAccion { grid-column: 1 / -1; }
   .DC-dropdownFiltroBtn,
   .DC-botonActualizar { height: 42px; width: 100%; }
-  .DC-botonActualizar { margin-left: 0; }
+  .DC-filtroAccion { margin-left: 0; }
+  .DC-segmentoOT { height: 42px; }
   .DC-dropdownFiltroTexto { max-width: none; }
+
+  /* (2026-12-18) Chips de filtros activos en móvil: envuelven, el «Limpiar
+     filtros» baja a fila propia y los chips largos no desbordan. */
+  .DC-filtrosChips { padding: 0.1rem 0.9rem 0.5rem; }
+  .DC-filtrosChips .DC-chipFiltro { max-width: 100%; }
+  .DC-limpiarFiltros { margin-left: 0; width: 100%; text-align: left; }
 
   /* Breadcrumb: compacto, sin desbordes (envuelve con separadores propios) */
   .DC-breadcrumb { padding: 0.3rem 0.9rem 0.55rem; font-size: 0.78rem; gap: 0.35rem; }
-  .DC-bcChips { width: 100%; }
-  .DC-bcChips::before { display: none; }
-  .DC-bcChips .DC-miga { max-width: 100%; }
 
   /* Leyenda del OT: colapsable con resumen; chips a altura táctil */
   .DC-otLeyendaToggle {
@@ -2199,34 +2462,13 @@
      más), scroll-snap táctil DENTRO del contenedor — la página nunca hace
      scroll horizontal. Arranca en el estado más reciente (JS). */
   .DC-opTlPaso { flex: 0 0 44vw; min-width: 44vw; max-width: 48vw; }
-  .DC-opDestacadoNombre { font-size: 1.1rem; }
   .DC-opTlHint { text-align: center; }
 
-  /* (2026-11-09) Resumen en móvil: destino arriba y los tres estados
-     (Estado actual / ETA / On Time) como FILAS tipo lista — etiqueta en
-     columna fija (los tres chips quedan alineados verticalmente) y el
-     detalle (fecha, km, explicación OT) baja a su propia línea para no
-     estrujar el chip. Grid de 2 columnas: etiqueta | contenido. */
-  .DC-opResumen { flex-direction: column; gap: 0.4rem; }
-  .DC-opEstadoActual {
-    display: grid;
-    grid-template-columns: 5.4rem 1fr;
-    align-items: center;
-    column-gap: 0.7rem;
-    row-gap: 0.3rem;
-    border-left: none;
-    border-top: 1px solid #e5e9f0;
-    padding: 0.55rem 0 0.15rem;
-    max-width: none;
-    text-align: left;
-  }
-  .DC-opEstadoActual .DC-opEstadoLabel {
-    font-size: 0.62rem;
-    line-height: 1.3;
-  }
-  .DC-opEstadoChip { justify-self: start; font-size: 0.8rem; padding: 0.26rem 0.8rem; }
-  /* El detalle ocupa la segunda columna de su propia fila (debajo del chip) */
-  .DC-opEstadoActual .DC-opEstadoFecha { grid-column: 2; line-height: 1.35; }
+  /* (2026-12-18, rediseño) Resumen en móvil: los TRES bloques apilados a
+     ancho completo; las tarjetas del OT siguen en par (caben: solo llevan
+     etiqueta + veredicto + referencia corta). */
+  .DC-opResumen { grid-template-columns: 1fr; gap: 0.8rem; }
+  .DC-opBloqueOT { grid-column: auto; }
 
   .DC-main { width: 94%; padding-top: 1.2rem; }
   .DC-guiaTiles { display: none; }

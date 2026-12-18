@@ -62,7 +62,9 @@ const ETIQUETAS_EVENTO: Record<string, string> = {
 const ETIQUETAS_PESTANA: Record<string, string> = {
   gerenciales: 'Gerenciales',
   operacion: 'Operación',
-  trazabilidad: 'Trazabilidad',
+  // (2026-12-18) La pestaña se renombró en el portal — el slug de telemetría
+  // sigue siendo 'trazabilidad'.
+  trazabilidad: 'Consulta tu guía',
 };
 
 // (2026-12-16) Gráfico «Usuarios únicos por día»: 2 segmentos apilados —

@@ -7,7 +7,9 @@ import { ComposedChart, Area, Line, XAxis, YAxis, CartesianGrid, Tooltip, Respon
 // import dinámico al clic — ya no viaja en la carga inicial del dashboard.
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { FaUserCircle, FaChevronDown, FaSignOutAlt, FaChartBar, FaUpload } from 'react-icons/fa';
+import { FaUserCircle, FaChevronDown, FaSignOutAlt, FaChartBar, FaUpload,
+         FaMapMarkerAlt, FaTruck, FaUserCheck, FaClock, FaInfoCircle,
+         FaCalendarCheck, FaExclamationTriangle } from 'react-icons/fa';
 import { LOGO_INTEGRA } from '@/Funciones/logoIntegra';
 import { conAuth } from '@/Funciones/ApiPedidos/http';
 import { obtenerCliente } from '../clientes';
@@ -159,6 +161,19 @@ type FilaGuia = {
   // (2026-11-11) DEVOLUCIÓN TOTAL (novedad del informe TMS: la carga volvió
   // completa al remitente): auto-cumple como «Con novedad».
   devolucion_total?: boolean;
+  // (2026-12-18) Hora de llegada del vehículo (columna « Hora  Llegada » del
+  // informe TMS, la carga el Bot 001) y marca INFORMATIVA de que llegó
+  // después del cierre de la franja (regla final: el OT ajustado mide por
+  // DÍA — esta marca NO cambia el veredicto, solo chips/columnas/Excel).
+  hora_llegada?: string | null;
+  no_cumplio_cita?: boolean;
+  // Franja de la cita manual TAL COMO SE JUZGÓ ('07:00–10:00', gabela incluida)
+  franja_cita?: string | null;
+  // (2026-12-18) OT ÁCIDO — veredicto SIN el ajuste de la cita (contra la
+  // promesa de tarifa) y la fecha de esa promesa antes de que la cita la pise.
+  ot_acido?: number | null;
+  ot_acido_vencida?: boolean;
+  fecha_promesa_tarifa?: string | null;
 };
 
 type ResumenGuias = {
@@ -170,7 +185,17 @@ type ResumenGuias = {
   por_estado: Record<string, number>;
   ot_cumplen: number;
   ot_no_cumplen: number;
+  // (2026-12-18) Entregadas el día de la cita pero fuera de la franja horaria
+  // — incumplimiento evaluable (incluido en ot_pct).
+  ot_no_cumplen_cita?: number;
   ot_justificadas: number;
+  // (2026-12-18) Estado propio «Devolución total» (cumple) — card de Operación.
+  ot_devolucion_total?: number;
+  // (2026-12-18) Gemelos ácidos — toggle global «OT ajustado/ácido».
+  ot_acido_cumplen?: number;
+  ot_acido_no_cumplen?: number;
+  ot_acido_no_cumplen_cita?: number;
+  ot_acido_pct?: number | null;
   ot_no_evaluables: number;
   // (2026-11-10) Guías EN CURSO (sin fecha de entrega) — segmentos Pendientes,
   // ambos fuera del % OT.
@@ -194,7 +219,9 @@ type BucketOT = {
   periodo: string;
   cumplieron: number;
   noCumplieron: number;
+  noCumplieronCita?: number; // solo con OT ácido (medición estricta por franja)
   conNovedad: number;
+  devolucionTotal?: number; // estado propio (antes metido en «Con novedad»)
   pendientes: number;
   pendientesVencidas: number;
   noAplica: number;
@@ -225,7 +252,8 @@ const useEsMovil = () => {
 const SEGMENTOS_OT: { clave: keyof BucketOT; color: string; etiqueta: string; explica: string }[] = [
   { clave: 'cumplieron', color: '#16A34A', etiqueta: 'Cumplieron', explica: 'Entregadas dentro de la cita o la fecha promesa' },
   { clave: 'noCumplieron', color: '#DC2626', etiqueta: 'No cumplieron', explica: 'Entregadas después de la cita/promesa' },
-  { clave: 'conNovedad', color: '#4a3aa7', etiqueta: 'Con novedad', explica: 'Con novedad del TMS, justificada (/Novedades OT), guía ANULADA o con DEVOLUCIÓN TOTAL: cuentan como cumplidas en el % OT' },
+  { clave: 'conNovedad', color: '#4a3aa7', etiqueta: 'Con novedad', explica: 'Con novedad del TMS, justificada (/Novedades OT) o guía ANULADA: cuentan como cumplidas en el % OT' },
+  { clave: 'devolucionTotal', color: '#0E7490', etiqueta: 'Devolución total', explica: 'La carga volvió completa al remitente: cuenta como cumplida en el % OT (estado propio desde 2026-12-18 — antes iba dentro de «Con novedad»)' },
   { clave: 'pendientes', color: '#F59E0B', etiqueta: 'Pendientes', explica: 'En curso sin fecha de entrega, aún dentro de la cita/promesa (no cuentan en el % OT)' },
   { clave: 'pendientesVencidas', color: '#EA580C', etiqueta: 'Pendientes vencidas', explica: 'En curso que ya pasó su cita/promesa sin entrega (no cuentan en el % OT)' },
   { clave: 'noAplica', color: '#9CA3AF', etiqueta: 'No aplica', explica: 'Sin promesa evaluable (no cuentan en el % OT)' },
@@ -253,7 +281,9 @@ type OTPorCampo = {
   clave: string;
   cumplieron: number;
   no_cumplieron: number;
+  no_cumplieron_cita?: number; // solo con OT ácido
   con_novedad: number;
+  devolucion_total?: number;
   evaluables: number;
   total: number;
   pct: number;
@@ -268,8 +298,16 @@ type InformeGuiasResponse = {
     resumen: ResumenGuias;
     serie_mensual?: BucketOT[];
     serie_diaria?: BucketOT[];
+    // (2026-12-18) Serie por fecha de promesa (segundo gráfico OT).
+    serie_mensual_promesa?: BucketOT[];
+    serie_diaria_promesa?: BucketOT[];
+    // (2026-12-18) Serie del OT ácido (antes del ajuste de la cita).
+    serie_mensual_acida?: BucketOT[];
+    serie_diaria_acida?: BucketOT[];
     ot_por_ciudad?: OTPorCampo[];
     ot_por_destinatario?: OTPorCampo[];
+    ot_por_ciudad_acida?: OTPorCampo[];
+    ot_por_destinatario_acida?: OTPorCampo[];
     paginacion?: PaginacionGuias;
     advertencia?: string | null;
   };
@@ -306,12 +344,14 @@ type FilaPendiente = {
 
 type PendientesResponse = {
   success: boolean;
-  data?: { cliente: string; vencidas: FilaPendiente[]; pendientes: FilaPendiente[]; no_aplica: FilaPendiente[]; generado: string };
+  data?: { cliente: string; vencidas: FilaPendiente[]; pendientes: FilaPendiente[]; no_aplica: FilaPendiente[]; devoluciones?: FilaPendiente[]; generado: string };
   detail?: string;
 };
 
 // (2026-11-10) Secciones de guías en curso de la pestaña Operación.
-type SeccionPend = 'vencidas' | 'pendientes' | 'no_aplica';
+// (2026-12-18) + 'devoluciones' (card ↩ de devoluciones totales); 'no_aplica'
+// sigue llegando del backend pero YA NO tiene card (pedido del área).
+type SeccionPend = 'vencidas' | 'pendientes' | 'no_aplica' | 'devoluciones';
 
 // (2026-11-10, tarde) Columnas de las tablas de pendientes: TODAS ordenables
 // (clic encabezado asc → desc → orden del backend). `clave` alimenta
@@ -324,7 +364,7 @@ const COLUMNAS_PEND = (seccion: SeccionPend): { clave: string; etiqueta: string;
   { clave: 'emision', etiqueta: 'F. Emisión' },
   { clave: 'limite', etiqueta: 'Cita / Promesa', title: 'Fecha con la que se juzga: la CITA de entrega (manual o agendada) si hay; si no, la fecha promesa' },
   ...(seccion !== 'no_aplica'
-    ? [{ clave: 'dias', etiqueta: seccion === 'vencidas' ? 'Retraso' : 'Vence', title: seccion === 'vencidas' ? 'Días de retraso vs la cita o la fecha promesa' : 'Tiempo restante hasta su cita o fecha promesa' }]
+    ? [{ clave: 'dias', etiqueta: seccion === 'vencidas' ? 'Retraso' : seccion === 'devoluciones' ? 'Días vs límite' : 'Vence', title: seccion === 'vencidas' ? 'Días de retraso vs la cita o la fecha promesa' : seccion === 'devoluciones' ? 'Días de la devolución vs la cita o fecha promesa (informativo)' : 'Tiempo restante hasta su cita o fecha promesa' }]
     : []),
   { clave: 'estado', etiqueta: 'Estado' },
 ];
@@ -456,10 +496,21 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   // navegador con TODAS las filas del período).
   const [serieOTMensual, setSerieOTMensual] = useState<BucketOT[]>([]);
   const [serieOTDiaria, setSerieOTDiaria] = useState<BucketOT[]>([]);
+  // (2026-12-18) Serie gemela del OT por FECHA DE PROMESA (la fecha contra la
+  // que se juzgó cada guía: cita o promesa) — segundo gráfico del portal.
+  const [serieOTMensualPromesa, setSerieOTMensualPromesa] = useState<BucketOT[]>([]);
+  const [serieOTDiariaPromesa, setSerieOTDiariaPromesa] = useState<BucketOT[]>([]);
+  // (2026-12-18) Serie del OT ÁCIDO (antes del ajuste de la cita) — toggle
+  // «OT ajustado / OT ácido» del On Time vs meta.
+  const [serieOTMensualAcida, setSerieOTMensualAcida] = useState<BucketOT[]>([]);
+  const [serieOTDiariaAcida, setSerieOTDiariaAcida] = useState<BucketOT[]>([]);
   // (2026-10-30) OT por ciudad destino / destinatario (barras horizontales
   // del portal de clientes) — llegan en el mismo fetch de /guias.
   const [otPorCiudad, setOtPorCiudad] = useState<OTPorCampo[]>([]);
   const [otPorDestinatario, setOtPorDestinatario] = useState<OTPorCampo[]>([]);
+  // (2026-12-18) Gemelos ácidos (toggle global «OT ajustado/ácido»).
+  const [otPorCiudadAcida, setOtPorCiudadAcida] = useState<OTPorCampo[]>([]);
+  const [otPorDestinatarioAcida, setOtPorDestinatarioAcida] = useState<OTPorCampo[]>([]);
   // Fila expandida de la lista móvil de OT-por-campo (`<idCampo>|<clave>`).
   const [filaCampoAbierta, setFilaCampoAbierta] = useState<string | null>(null);
   const esMovil = useEsMovil();
@@ -614,6 +665,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
         vencidas: j.data.vencidas || [],
         pendientes: j.data.pendientes || [],
         no_aplica: j.data.no_aplica || [],
+        devoluciones: j.data.devoluciones || [],
       });
       setFirmaPendCargados(firmaFiltrosGuias());
     } catch (err) {
@@ -635,8 +687,8 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   // (2026-11-10, tarde) UX de las tablas de pendientes: orden por columna
   // (asc → desc → orden del backend: clic cicla; 3º clic vuelve al de
   // origen) y buscador por guía/destinatario/ciudad. Estado POR TABLA.
-  const [ordenPend, setOrdenPend] = useState<Record<SeccionPend, { campo: string; asc: boolean } | null>>({ vencidas: null, pendientes: null, no_aplica: null });
-  const [filtroPend, setFiltroPend] = useState<Record<SeccionPend, string>>({ vencidas: '', pendientes: '', no_aplica: '' });
+  const [ordenPend, setOrdenPend] = useState<Record<SeccionPend, { campo: string; asc: boolean } | null>>({ vencidas: null, pendientes: null, no_aplica: null, devoluciones: null });
+  const [filtroPend, setFiltroPend] = useState<Record<SeccionPend, string>>({ vencidas: '', pendientes: '', no_aplica: '', devoluciones: '' });
 
   const alternarOrdenPend = (seccion: SeccionPend, campo: string) =>
     setOrdenPend(prev => {
@@ -966,6 +1018,12 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
         setResumenGuias(data.data.resumen || null);
         setSerieOTMensual(data.data.serie_mensual || []);
         setSerieOTDiaria(data.data.serie_diaria || []);
+        setSerieOTMensualPromesa(data.data.serie_mensual_promesa || []);
+        setSerieOTDiariaPromesa(data.data.serie_diaria_promesa || []);
+        setSerieOTMensualAcida(data.data.serie_mensual_acida || []);
+        setSerieOTDiariaAcida(data.data.serie_diaria_acida || []);
+        setOtPorCiudadAcida(data.data.ot_por_ciudad_acida || []);
+        setOtPorDestinatarioAcida(data.data.ot_por_destinatario_acida || []);
         setOtPorCiudad(data.data.ot_por_ciudad || []);
         setOtPorDestinatario(data.data.ot_por_destinatario || []);
         setPaginacionGuias(data.data.paginacion || null);
@@ -1210,6 +1268,58 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
     setVistaOT('diaria');
   };
 
+  // ── Migas de filtro individuales (2026-12-18) ──
+  // Cada filtro aplicado (años y meses uno a uno, el día del zoom, y los ya
+  // existentes) aparece como chip removible: quitar UNO preserva TODOS los
+  // demás y re-consulta al instante — nunca reinicia la consulta completa.
+  // Mismo patrón que quitarGrupoMiga: pisa filtrosAplicados con objeto nuevo
+  // para que el useEffect del informe reaccione a la referencia.
+  const quitarAnioMiga = (anio: number) => {
+    setAniosSeleccionados(prev => prev.filter(a => a !== anio));
+    setFiltrosAplicados(prev => ({ ...prev, anios: prev.anios.filter(a => a !== anio) }));
+  };
+  const quitarMesMiga = (mes: number) => {
+    setMesesSeleccionados(prev => prev.filter(m => m !== mes));
+    setFiltrosAplicados(prev => ({ ...prev, meses: prev.meses.filter(m => m !== mes) }));
+    // El día del zoom pertenece a su mes: sin el mes, el día no se puede
+    // mantener (la serie diaria re-consultada ya no lo trae).
+    if (diaOT && new Date(`${diaOT}T00:00:00`).getMonth() + 1 === mes) setDiaOT(null);
+  };
+  const quitarDiaMiga = () => setDiaOT(null);
+
+  // ── (2026-12-18) Chips de filtros activos: remociÓN INDIVIDUAL por VALOR
+  // (destinatario y tipo de servicio pueden traer varios) y «Limpiar filtros».
+  // Mismo patrón que las migas: solo se toca el estado del filtro al que
+  // pertenece el chip — los demás quedan intactos y el useEffect re-consulta.
+  const quitarDestValor = (v: string) => {
+    setDestSel(prev => prev.filter(x => x !== v));
+    setDestAplicado(prev => prev.filter(x => x !== v));
+  };
+  const quitarTipoServValor = (v: string) => {
+    setTipoServSel(prev => prev.filter(x => x !== v));
+    setTipoServAplicado(prev => prev.filter(x => x !== v));
+  };
+  // (2026-12-18, ajuste del área) «Limpiar filtros» vuelve al estado INICIAL
+  // de la página (los defaults de carga), NO al histórico vacío: año actual,
+  // sin mes, y el «CARGA» por defecto del portal externo de Kabi.
+  const limpiarFiltros = () => {
+    const anioActual = new Date().getFullYear();
+    const tiposDefault = modoExterno && clienteId === 'fresenius-kabi' ? ['CARGA'] : [];
+    setAniosSeleccionados([anioActual]);
+    setMesesSeleccionados([]);
+    setFiltrosAplicados({ anios: [anioActual], meses: [] });
+    setDiaOT(null);
+    setVistaOT('mensual');
+    setGrupoSeleccionado(null);
+    setGrupoAplicado(null);
+    setDestSel([]);
+    setDestAplicado([]);
+    setTipoServSel(tiposDefault);
+    setTipoServAplicado(tiposDefault);
+    setSegSelOT(new Set());
+    limpiarTraza();
+  };
+
   // Etiquetas cortas de la ruta (multi-selección → «3 años» / «3 meses»).
   const lblAnios = filtrosAplicados.anios.length === 1
     ? String(filtrosAplicados.anios[0])
@@ -1239,16 +1349,42 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   // fecha de ENTREGA (fallback emisión); % OT solo sobre evaluables.
   const [vistaOT, setVistaOT] = useState<'mensual' | 'diaria'>('mensual');
 
+  // ── (2026-12-18) Modo global «OT ajustado / OT ácido» ──
+  // El ÁCIDO es como se calculaba ANTES del ajuste de la cita de entrega:
+  // todo juzgado contra la promesa de TARIFA. Se activa con UN botón en el
+  // panel de filtros y afecta TODO el dashboard: OT por período (despacho),
+  // On Time vs meta, tacómetro, ciudad/destinatario y el modal de
+  // destinatario. De PRIMERA vista va el AJUSTADO (el oficial).
+  const [otAcido, setOtAcido] = useState(false);
+  const serieOTAcidaActiva = serieOTMensualAcida.length > 0 || serieOTDiariaAcida.length > 0;
+
+  // Serie del gráfico «OT por período · Fecha despacho» según el modo.
   const dataOT = useMemo(
-    () => (vistaOT === 'mensual' ? serieOTMensual : serieOTDiaria),
-    [vistaOT, serieOTDiaria, serieOTMensual]
+    () => (vistaOT === 'mensual'
+      ? (otAcido ? serieOTMensualAcida : serieOTMensual)
+      : (otAcido ? serieOTDiariaAcida : serieOTDiaria)),
+    [vistaOT, otAcido, serieOTDiaria, serieOTMensual, serieOTDiariaAcida, serieOTMensualAcida]
+  );
+
+  // ── (2026-12-18) Segundo gráfico: MISMO On Time por período pero bucketeado
+  // por FECHA DE PROMESA (la fecha contra la que se juzgó cada guía — cita si
+  // la hay, si no la promesa de tarifa/fallback). Vista propia Mensual/Diario
+  // y el MISMO filtro de leyenda; sin drill-down (el zoom/detalle del otro
+  // gráfico está anclado a fecha de emisión). Guías sin promesa evaluable no
+  // tienen fecha → no aparecen en esta serie (en la de despacho sí).
+  const [vistaOTPromesa, setVistaOTPromesa] = useState<'mensual' | 'diaria'>('mensual');
+  const dataOTPromesa = useMemo(
+    () => (vistaOTPromesa === 'mensual' ? serieOTMensualPromesa : serieOTDiariaPromesa),
+    [vistaOTPromesa, serieOTDiariaPromesa, serieOTMensualPromesa]
   );
 
   // Bucket del día en zoom (si el filtro cambió y el día ya no existe, cae a
-  // null y el gráfico vuelve solo a la vista diaria).
+  // null y el gráfico vuelve solo a la vista diaria) — según el modo global.
   const bucketDiaOT = useMemo(
-    () => (diaOT ? serieOTDiaria.find(b => b.periodo === diaOT) ?? null : null),
-    [diaOT, serieOTDiaria]
+    () => (diaOT
+      ? (otAcido ? serieOTDiariaAcida : serieOTDiaria).find(b => b.periodo === diaOT) ?? null
+      : null),
+    [diaOT, otAcido, serieOTDiaria, serieOTDiariaAcida]
   );
 
   // Filtro de leyenda del OT (2026-10-30): los términos de la leyenda son
@@ -1269,18 +1405,97 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
       return s;
     });
   };
+  // (2026-12-18) Segmentos del MODO activo: con OT ácido entra «No cumplieron
+  // cita» (la medición estricta cuenta la franja incumplida como
+  // incumplimiento evaluable); el ajustado mide por día y no lo lleva.
+  // TODOS los consumidores (leyenda, barras, tooltip, zoom de día, exports)
+  // usan esta lista — el segmento solo existe donde la serie lo trae.
+  const segmentosOTVista = useMemo(
+    () => (otAcido
+      ? [
+          ...SEGMENTOS_OT.slice(0, 2),
+          { clave: 'noCumplieronCita', color: '#DB2777', etiqueta: 'No cumplieron cita', explica: 'Entregadas el día de la cita pero DESPUÉS del cierre de la franja horaria — incumplimiento evaluable (solo en OT ácido)' },
+          ...SEGMENTOS_OT.slice(2),
+        ] as typeof SEGMENTOS_OT
+      : SEGMENTOS_OT),
+    [otAcido]
+  );
   const segActivosOT = useMemo(
-    () => SEGMENTOS_OT.filter(s => segSelOT.size === 0 || segSelOT.has(s.clave as string)),
-    [segSelOT]
+    () => segmentosOTVista.filter(s => segSelOT.size === 0 || segSelOT.has(s.clave as string)),
+    [segSelOT, segmentosOTVista]
   );
   // Datos con el total de la selección (para la etiqueta encima de la pila).
+  // `|| 0`: claves opcionales (ácido/devolución) ausentes con backend viejo.
   const dataOTVis = useMemo(
     () =>
       dataOT.map(b => ({
         ...b,
-        totalSel: segActivosOT.reduce((acc, s) => acc + (b[s.clave] as number), 0),
+        totalSel: segActivosOT.reduce((acc, s) => acc + ((b[s.clave] as number) || 0), 0),
       })),
     [dataOT, segActivosOT]
+  );
+  // Ídem para el gemelo por fecha de promesa (mismo filtro de leyenda).
+  const dataOTPromesaVis = useMemo(
+    () =>
+      dataOTPromesa.map(b => ({
+        ...b,
+        totalSel: segActivosOT.reduce((acc, s) => acc + ((b[s.clave] as number) || 0), 0),
+      })),
+    [dataOTPromesa, segActivosOT]
+  );
+
+  // (2026-12-18) Leyenda interactiva COMPARTIDA: los DOS gráficos de On Time
+  // (despacho y promesa) renderizan sus botones de estado con este helper —
+  // mutan el MISMO `segSelOT`, así filtrar en uno filtra el otro (y de paso
+  // ciudad/destinatario y el modal de destinatario). Rediseño UX 2026-10-30:
+  // chips compactos, multi-selección, colapsable en móvil; `id` distingue los
+  // aria-controls de cada instancia.
+  const renderLeyendaOT = (id: string, pista: string) => (
+    <div className="DC-otLeyenda">
+      <button
+        type="button"
+        className="DC-otLeyendaToggle"
+        onClick={() => setLeyendaOTAbierta(a => !a)}
+        aria-expanded={leyendaOTAbierta}
+        aria-controls={`dc-ot-leyenda-${id}`}
+      >
+        <span aria-hidden="true">▤</span> Estados
+        <span className="DC-otLeyendaResumen">
+          {segSelOT.size > 0 ? `${segActivosOT.length} de ${segmentosOTVista.length} visibles` : `${segmentosOTVista.length} en total`}
+        </span>
+        <span className="DC-otLeyendaFlecha" style={{ transform: leyendaOTAbierta ? 'rotate(180deg)' : 'none' }}>▾</span>
+      </button>
+      <div id={`dc-ot-leyenda-${id}`} className={`DC-otLeyendaChips ${leyendaOTAbierta ? '' : 'DC-otLeyendaOcultos'}`}>
+        {segmentosOTVista.map(s => {
+          const activo = segSelOT.size === 0 || segSelOT.has(s.clave as string);
+          const sel = segSelOT.size > 0 && activo;
+          return (
+            <button
+              key={s.clave}
+              type="button"
+              className={`DC-otChip ${!activo ? 'DC-otChipOff' : ''}`}
+              style={sel ? { borderColor: `${s.color}80`, background: `${s.color}14` } : undefined}
+              onClick={() => alternarSegmentoOT(s.clave as string)}
+              title={`${s.explica}
+${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para combinar)'} — el filtro aplica a AMBOS gráficos de On Time`}
+            >
+              <span className="DC-otChipPunto" style={{ background: s.color }} aria-hidden="true" />
+              {s.etiqueta}
+            </button>
+          );
+        })}
+      </div>
+      <div className="DC-otLeyendaInfo">
+        {segSelOT.size > 0 ? (
+          <button type="button" className="DC-otLeyendaTodo" onClick={() => setSegSelOT(new Set())} title="Volver a ver todos los estados">
+            ↺ Ver todos
+          </button>
+        ) : (
+          <span>Toca un estado para filtrar</span>
+        )}
+        <span className="DC-otLeyendaBarra">{pista}</span>
+      </div>
+    </div>
   );
 
   // Filas del gráfico horizontal del día: un segmento >0 por barra (respeta
@@ -1288,12 +1503,12 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   const segmentosDiaOT = useMemo(
     () =>
       bucketDiaOT
-        ? SEGMENTOS_OT
+        ? segmentosOTVista
             .filter(s => segSelOT.size === 0 || segSelOT.has(s.clave as string))
-            .map(s => ({ etiqueta: s.etiqueta, color: s.color, cantidad: bucketDiaOT[s.clave] as number }))
+            .map(s => ({ etiqueta: s.etiqueta, color: s.color, cantidad: (bucketDiaOT[s.clave] as number) || 0 }))
             .filter(s => s.cantidad > 0)
         : [],
-    [bucketDiaOT, segSelOT]
+    [bucketDiaOT, segSelOT, segmentosOTVista]
   );
 
   // Clic en una barra mensual del OT → APLICA el filtro real de ese mes (Año+Mes
@@ -1317,6 +1532,24 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   const alternarVistaOT = (v: 'mensual' | 'diaria') => {
     setVistaOT(v);
     setDiaOT(null);
+  };
+  // (2026-12-18) Clic DIRECTO en un SEGMENTO (estado) de la barra apilada: en
+  // vista diaria abre el modal del detalle de ese día+estado SIN pasar por las
+  // barras horizontales del zoom de día (queda de fondo detrás del modal); en
+  // vista mensual mantiene el zoom de mes (el detalle es de DÍA, no hay aún).
+  const clicSegmentoOT = (etiqueta: string, data: any) => {
+    const periodo = String(data?.payload?.periodo ?? data?.activeLabel ?? '');
+    if (vistaOT === 'mensual' && /^\d{4}-\d{2}$/.test(periodo)) {
+      const [a, m] = periodo.split('-').map(Number);
+      setAniosSeleccionados([a]);
+      setMesesSeleccionados([m]);
+      setFiltrosAplicados({ anios: [a], meses: [m] });
+      setVistaOT('diaria');
+      setDiaOT(null);
+    } else if (vistaOT === 'diaria' && /^\d{4}-\d{2}-\d{2}$/.test(periodo)) {
+      setDiaOT(periodo);
+      abrirDetalleSegmento(etiqueta, periodo);
+    }
   };
 
   // % OT por período para etiqueta y tooltip (2026-10-31): evaluables YA
@@ -1528,12 +1761,23 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
       };
     }
     return {
-      pct: resumenGuias?.ot_pct ?? null,
-      cumplidas: resumenGuias ? resumenGuias.ot_cumplen + resumenGuias.ot_justificadas : null,
-      evaluables: resumenGuias ? resumenGuias.ot_cumplen + resumenGuias.ot_no_cumplen + resumenGuias.ot_justificadas : null,
+      // (2026-12-18) Modo global «OT ajustado/ácido»: sin zoom, el % sale del
+      // resumen gemelo correspondiente del backend.
+      pct: (otAcido ? resumenGuias?.ot_acido_pct : resumenGuias?.ot_pct) ?? null,
+      cumplidas: resumenGuias
+        ? (otAcido
+            ? (resumenGuias.ot_acido_cumplen || 0)
+            : resumenGuias.ot_cumplen) + resumenGuias.ot_justificadas
+        : null,
+      evaluables: resumenGuias
+        ? (otAcido
+            ? (resumenGuias.ot_acido_cumplen || 0) + (resumenGuias.ot_acido_no_cumplen || 0)
+              + (resumenGuias.ot_acido_no_cumplen_cita || 0) + resumenGuias.ot_justificadas
+            : resumenGuias.ot_cumplen + resumenGuias.ot_no_cumplen + resumenGuias.ot_justificadas)
+        : null,
       alcance: rangoFiltros,
     };
-  }, [diaOT, bucketDiaOT, resumenGuias, rangoFiltros]);
+  }, [diaOT, bucketDiaOT, otAcido, resumenGuias, rangoFiltros]);
 
   // (2026-10-30) Gráfico «On Time vs meta»: barra por período con el %
   // de cumplimiento (misma fórmula del tacómetro), ReferenceLine punteada
@@ -1549,13 +1793,16 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
     })),
     [dataOT]
   );
+  // ── (2026-12-18) El toggle «OT ajustado / OT ácido» es GLOBAL (panel de
+  // filtros): dataOT ya cambia con el modo, así que este gráfico y el
+  // tacómetro lo siguen solos. ──
   // (2026-10-30) Ancho mínimo de los gráficos OT en MÓVIL: cada barra necesita
   // su espacio (mensual ~72px para la etiqueta del mes, diario ~26px) — si no
   // caben en el viewport, el contenedor (.DC-scrollOT) hace scroll horizontal
   // en vez de amontonarlas. En escritorio no aplica (undefined → ancho normal).
-  const anchoMinOT = (nBarras: number): number | undefined => {
+  const anchoMinOT = (nBarras: number, vista: 'mensual' | 'diaria' = vistaOT): number | undefined => {
     if (!esMovil) return undefined;
-    const porBarra = vistaOT === 'diaria' ? 26 : 72;
+    const porBarra = vista === 'diaria' ? 26 : 72;
     return Math.min(Math.max(nBarras * porBarra, 320), 6000);
   };
   // (2026-10-30) Etiqueta % dentro de cada barra del «On Time vs meta»:
@@ -1638,6 +1885,13 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
         <div className="IG-graficoTituloWrap">
           <h2 className="IG-graficoTitulo">
             🎯 On Time vs meta
+            {/* (2026-12-18) Modo del gráfico: AJUSTADO (oficial, de primeras) o
+                ÁCIDO (como se calculaba antes del ajuste de la cita). */}
+            <span className={`IG-graficoBadge ${otAcido ? 'DC-badgeAcido' : ''}`} title={otAcido
+              ? 'OT ácido: como se calculaba ANTES del ajuste de la cita de entrega — todo juzgado contra la promesa de tarifa'
+              : 'OT ajustado: el cálculo oficial (la cita de entrega manda, con franja horaria)'}>
+              {otAcido ? 'OT ácido' : 'OT ajustado'}
+            </span>
             <span className="IG-graficoBadge">{vistaOT === 'diaria' ? 'Diario' : 'Mensual'}</span>
             <span className="IG-graficoBadge DC-badgeRango">{rangoFiltros}</span>
           </h2>
@@ -1650,7 +1904,11 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
         </div>
       </div>
       <div className="DC-scrollOT">
-      <div className="DC-swapOT" key={`meta-${vistaOT}`} style={{ width: '100%', height: 320, minWidth: anchoMinOT(dataOTMeta.length) }}>
+      <div
+        className="DC-swapOT DC-voltearOT"
+        key={`meta-${vistaOT}-${otAcido ? 'acido' : 'ajustado'}`}
+        style={{ width: '100%', height: 320, minWidth: anchoMinOT(dataOTMeta.length) }}
+      >
         <ResponsiveContainer width="100%" height={320}>
           <BarChart
             data={dataOTMeta}
@@ -1786,12 +2044,49 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
         <p className="IG-tooltipSerieFecha">{d.clave}</p>
         <p>Cumplieron: <b>{formatearEntero(d.cumplieron)}</b></p>
         <p>Con novedad: <b>{formatearEntero(d.con_novedad)}</b></p>
+        {(d.devolucion_total || 0) > 0 && <p>Devolución total: <b>{formatearEntero(d.devolucion_total!)}</b></p>}
         <p>No cumplieron: <b>{formatearEntero(d.no_cumplieron)}</b></p>
+        {(d.no_cumplieron_cita || 0) > 0 && <p>No cumplieron cita: <b>{formatearEntero(d.no_cumplieron_cita!)}</b></p>}
         <p className="IG-tooltipSerieSub">
           {d.pct}% OT · {formatearEntero(d.cumplieron + d.con_novedad)} de {formatearEntero(d.evaluables)} evaluables · {formatearEntero(d.total)} guías
         </p>
       </div>
     );
+  };
+
+  // (2026-12-18) La LEYENDA-filtro del OT también acota los gráficos de abajo
+  // (ciudad/destinatario): los conteos por grupo se recalculan SOLO con los
+  // segmentos evaluables seleccionados (mismo criterio del % OT del tooltip).
+  // Los grupos sin evaluables en la selección desaparecen; se re-ordenan por
+  // el % recalculado (el orden del backend era del % completo). Si la selección
+  // no toca evaluables (solo Pendientes/No aplica), no hay qué recalcular: los
+  // gráficos quedan como están (los grupos no traen esos conteos).
+  const filtrarOTCampo = (data: OTPorCampo[]): OTPorCampo[] => {
+    const tocaEvaluables = ['cumplieron', 'noCumplieron', 'noCumplieronCita', 'conNovedad', 'devolucionTotal']
+      .some(k => segSelOT.has(k));
+    if (segSelOT.size === 0 || !tocaEvaluables) return data;
+    return data
+      .map(g => {
+        const c = segSelOT.has('cumplieron') ? g.cumplieron : 0;
+        const n = segSelOT.has('noCumplieron') ? g.no_cumplieron : 0;
+        const ncc = segSelOT.has('noCumplieronCita') ? (g.no_cumplieron_cita || 0) : 0;
+        const j = segSelOT.has('conNovedad') ? g.con_novedad : 0;
+        const dt = segSelOT.has('devolucionTotal') ? (g.devolucion_total || 0) : 0;
+        const evaluables = c + n + ncc + j + dt;
+        return {
+          ...g,
+          cumplieron: c,
+          no_cumplieron: n,
+          no_cumplieron_cita: ncc,
+          con_novedad: j,
+          devolucion_total: dt,
+          evaluables,
+          total: evaluables,
+          pct: evaluables > 0 ? Math.round(((c + j + dt) / evaluables) * 1000) / 10 : 0,
+        };
+      })
+      .filter(g => g.evaluables > 0)
+      .sort((a, b) => b.pct - a.pct || b.evaluables - a.evaluables);
   };
 
   // Gráfico de barras horizontales del OT por campo (una por grupo, % como
@@ -1815,6 +2110,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
           >
             De mayor a menor cumplimiento <span aria-hidden="true">ⓘ</span>
             {esMovil ? ' · toca una fila para su detalle' : ''}
+            {idCampo === 'dest' ? (esMovil ? ' · «Entregas» abre el detalle' : ' · clic en una barra para ver sus entregas') : ''}
           </p>
           {/* Scroll INTERNO con altura acotada: las dos tarjetas quedan
               iguales y la página no crece con la lista completa. */}
@@ -1846,6 +2142,17 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
                     {abierta && (
                       <span className="DC-otCampoDetalle">
                         Cumplieron {formatearEntero(d.cumplieron)} · Con novedad {formatearEntero(d.con_novedad)} · No cumplieron {formatearEntero(d.no_cumplieron)} · {formatearEntero(d.total)} guías ({formatearEntero(d.evaluables)} evaluables)
+                        {idCampo === 'dest' && (
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            className="DC-otCampoVerClientes"
+                            onClick={e => { e.stopPropagation(); abrirDestModal(d.clave); }}
+                            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); abrirDestModal(d.clave); } }}
+                          >
+                            📋 Ver entregas →
+                          </span>
+                        )}
                       </span>
                     )}
                   </button>
@@ -1878,6 +2185,14 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
                   dataKey="pct"
                   name="% OT"
                   radius={[0, 4, 4, 0]}
+                  className={idCampo === 'dest' ? 'DC-otCampoBarraClic' : undefined}
+                  cursor={idCampo === 'dest' ? 'pointer' : undefined}
+                  onClick={idCampo === 'dest' ? (d: any) => {
+                    // (2026-12-18) Clic en una barra de destinatario → modal
+                    // con sus clientes (recharts pasa la fila en d.payload).
+                    const clave = d?.payload?.clave;
+                    if (clave) abrirDestModal(String(clave));
+                  } : undefined}
                   isAnimationActive={ANIM_BARRAS.isAnimationActive}
                   animationDuration={ANIM_BARRAS.animationDuration}
                   animationEasing={ANIM_BARRAS.animationEasing}
@@ -1905,10 +2220,12 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
     </div>
   );
 
-  const tooltipOT = (props: any) => {
+  // (2026-12-18) Fábrica del tooltip del OT: el mismo cuerpo sirve al gráfico
+  // por despacho (vistaOT) y al gemelo por fecha de promesa (vistaOTPromesa).
+  const hacerTooltipOT = (vista: 'mensual' | 'diaria') => (props: any) => {
     if (!props.active || !props.payload || !props.payload.length) return null;
     const d = props.payload[0].payload as BucketOT;
-    const fechaTxt = vistaOT === 'diaria'
+    const fechaTxt = vista === 'diaria'
       ? format(parseISO(d.periodo), "d 'de' MMMM yyyy", { locale: es })
       : format(parseISO(d.periodo + '-01'), 'MMMM yyyy', { locale: es });
     const filtrando = segSelOT.size > 0;
@@ -1922,9 +2239,11 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
       // no se muestra (no aplica a lo que se está viendo).
       const c = segSelOT.has('cumplieron') ? d.cumplieron : 0;
       const n = segSelOT.has('noCumplieron') ? d.noCumplieron : 0;
+      const ncc = segSelOT.has('noCumplieronCita') ? (d.noCumplieronCita || 0) : 0;
       const j = segSelOT.has('conNovedad') ? d.conNovedad : 0;
-      const base = c + n + j;
-      pct = c + n > 0 ? Math.round(((c + j) / base) * 1000) / 10 : null;
+      const dt = segSelOT.has('devolucionTotal') ? (d.devolucionTotal || 0) : 0;
+      const base = c + n + ncc + j + dt;
+      pct = c + n + ncc > 0 ? Math.round(((c + j + dt) / base) * 1000) / 10 : null;
     }
     return (
       <div className="IG-tooltipSerie">
@@ -1946,6 +2265,8 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
       </div>
     );
   };
+  const tooltipOT = hacerTooltipOT(vistaOT);
+  const tooltipOTPromesa = hacerTooltipOT(vistaOTPromesa);
 
   // Datos visibles según la vista del gráfico. En vista diaria cada punto lleva
   // `ts` (ms de su fecha) para el eje de tiempo numérico, en orden ascendente.
@@ -2142,26 +2463,51 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   };
   const filaOTExcel = (f: FilaGuia) => {
     const base = filaGuiaAExport(f);
-    const seg = SEGMENTOS_OT.find(s => s.clave === segmentoDeFila(f));
+    const seg = segmentosOTVista.find(s => s.clave === segmentoDeFila(f));
     // (2026-11-10) En curso = segmento Pendientes: fuera del % OT; sin «Días
     // vs Promesa» (no hay entrega con qué comparar).
     let cumplio = '';
     if (f.anulada || f.estado === 'ANULADA') cumplio = 'SÍ (anulada)';
     else if (f.devolucion_total) cumplio = 'SÍ (devolución total)';
     else if (f.ot_pendiente) cumplio = f.ot_pendiente_vencida ? 'PENDIENTE (VENCIDA)' : 'PENDIENTE';
-    else if (f.ot === 1) cumplio = 'SÍ';
+    else if (f.ot === 1) cumplio = f.no_cumplio_cita ? 'SÍ (fuera de tiempo: llegó tras la franja, cumple por día)' : 'SÍ';
     else if (f.ot === 0) cumplio = 'NO';
+    // (2026-12-18) El veredicto ÁCIDO SIEMPRE viaja (tarifa + franja
+    // estricta) — el Excel muestra los DOS OT.
+    let cumplioAcido = '';
+    if (f.anulada || f.estado === 'ANULADA') cumplioAcido = 'SÍ (anulada)';
+    else if (f.devolucion_total) cumplioAcido = 'SÍ (devolución total)';
+    else if (f.ot_pendiente) cumplioAcido = f.ot_acido_vencida ? 'PENDIENTE (VENCIDA)' : 'PENDIENTE';
+    else if (f.no_cumplio_cita) cumplioAcido = 'NO (fuera de tiempo)';
+    else if (f.ot_acido === 1) cumplioAcido = 'SÍ';
+    else if (f.ot_acido === 0) cumplioAcido = 'NO';
+    else cumplioAcido = '— (No aplica)';
     return {
       'Cliente': base['Cliente'],
       'Guía': base['Guía'],
       'Tipo Servicio': f.tipo_servicio ?? '',
       'F. Emisión': base['F. Emisión'],
       'F. Entrega': base['F. Entrega'],
+      // (2026-12-18) Hora de llegada del vehículo junto a la fecha de entrega
+      // (columna « Hora  Llegada » del informe TMS).
+      'Hora llegada': f.hora_llegada ?? '',
       'F. Promesa': base['F. Promesa'],
       'Origen Promesa': base['Origen Promesa'],
+      'Franja cita': f.franja_cita ?? '',
       'Días vs Promesa': f.ot_pendiente ? '' : diasVsPromesa(f),
+      // (2026-12-18) Días ORIGINALES del destino/tipo con que se armó la
+      // fecha de promesa — informativo: cuando gana la CITA la promesa se
+      // sobreescribe pero este valor conserva los días base del destino.
+      // (2026-12-18, tarde) Renombrada «Lead time» a pedido del área.
+      'Lead time': f.dias_promesa ?? '',
       'Días Hábiles': base['Días Hábiles'],
       'Cumplió': cumplio,
+      // (2026-12-18) El ácido SIEMPRE al lado del ajustado — el Excel muestra
+      // los DOS OT (juicio contra la promesa de tarifa, sin cita).
+      'Cumplió (ácido)': cumplioAcido,
+      'F. Promesa tarifa': f.fecha_promesa_tarifa
+        ? formatearFechaExcel(f.fecha_promesa_tarifa)
+        : '',
       'Estado': base['Estado'],
       'Resultado': seg?.etiqueta ?? '',
       'Novedad TMS': base['Novedad TMS'],
@@ -2171,7 +2517,10 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
       'Servicio': base['Servicio'],
       'Piezas': base['Piezas'],
       'Kilos': base['Kilos'],
-      'F. Cita': base['F. Cita'],
+      // (2026-12-18, regla del área) Los Excel del OT van SIN «F. Cita»: la
+      // cita con la que se juzgó ya se refleja en «F. Promesa» (origen CITA)
+      // y la franja va en «Franja cita». filaGuiaAExport (informe general)
+      // la conserva.
       'F. Digitalización': base['F. Digitalización'],
       'Causal (justificada)': base['Causal (justificada)'],
       'Justificación': base['Justificación'],
@@ -2219,11 +2568,50 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   // o justificada manual) auto-cumple. (2026-11-10) Las guías EN CURSO (sin
   // fecha de entrega) van a pendientes/pendientesVencidas — fuera del % OT.
   const segmentoDeFila = (f: FilaGuia): string => {
+    // (2026-12-18) Con el modo global «OT ácido» activo, el segmento se lee
+    // del veredicto ÁCIDO (antes del ajuste de la cita): mismo orden de
+    // prioridad. La franja NO participa en ningún modo (informativa). Así el modal de
+    // detalle, el de destinatario y los filtros de leyenda del export
+    // clasifican con el MISMO criterio que los gráficos visibles.
+    const acido = otAcido;
+    // (2026-12-18) «Devolución total»: estado propio (antes dentro de «Con
+    // novedad») — sigue contando como cumplida.
+    if (f.devolucion_total) return 'devolucionTotal';
     if (f.novedad || f.cumple_novedad) return 'conNovedad';
-    if (f.ot_pendiente) return f.ot_pendiente_vencida ? 'pendientesVencidas' : 'pendientes';
-    if (f.ot === 1) return 'cumplieron';
-    if (f.ot === 0) return 'noCumplieron';
+    if (f.ot_pendiente) return (acido ? f.ot_acido_vencida : f.ot_pendiente_vencida) ? 'pendientesVencidas' : 'pendientes';
+    // (2026-12-18) «No cumplieron cita» SOLO en el ácido: la franja
+    // incumplida es incumplimiento evaluable ahí; el ajustado mide por día.
+    if (acido && f.no_cumplio_cita) return 'noCumplieronCita';
+    const veredicto = acido ? f.ot_acido : f.ot;
+    if (veredicto === 1) return 'cumplieron';
+    if (veredicto === 0) return 'noCumplieron';
     return 'noAplica';
+  };
+
+  // (2026-12-18) Chip de veredicto OT de una fila — compartido por el modal del
+  // detalle del día, la tabla del informe interno y el modal de destinatario
+  // (misma prioridad que segmentoDeFila, evita triplicar el if/else).
+  const chipOTFila = (f: FilaGuia) => {
+    if (f.anulada || f.estado === 'ANULADA')
+      return <span className="DC-guiaChip DC-guiaChipJustificada" title="Guía anulada — cuenta como novedad que cumple (segmento «Con novedad»)">⊘ Anul.</span>;
+    if (f.devolucion_total)
+      return <span className="DC-guiaChip DC-guiaChipJustificada" title="Devolución total: la carga volvió completa al remitente — cuenta como novedad que cumple (segmento «Con novedad»)">↩ Dev.Tot.</span>;
+    if (f.ot_pendiente)
+      return <span
+        className={`DC-guiaChip ${f.ot_pendiente_vencida ? 'DC-guiaChipOTPendVenc' : 'DC-guiaChipOTPend'}`}
+        title={f.ot_pendiente_vencida
+          ? 'En curso: ya pasó su cita/promesa sin entrega — Pendiente vencida, no cuenta en el % OT'
+          : 'En curso sin fecha de entrega — Pendiente, no cuenta en el % OT'}
+      >🕒 {f.ot_pendiente_vencida ? 'Venc.' : 'Pend.'}</span>;
+    if (f.no_cumplio_cita && (f.ot === 1 || otAcido))
+      // (2026-12-18) AJUSTADO: llegó tras el cierre de la franja pero mide
+      // POR DÍA → cumple (informativo). ÁCIDO: la franja incumplida ES
+      // incumplimiento evaluable → ✗ 0.
+      return otAcido
+        ? <span className="DC-guiaChip DC-guiaChipOTNoCita" title={`Llegó ${f.hora_llegada || '—'}, tras el cierre de la franja ${f.franja_cita || ''} — incumplimiento en OT ácido`}>⏰ ✗ 0 fuera de tiempo</span>
+        : <span className="DC-guiaChip DC-guiaChipOTNoCita" title={`Llegó ${f.hora_llegada || '—'}, tras el cierre de la franja ${f.franja_cita || ''} — CUMPLE: el OT ajustado mide por día (la franja es informativa)`}>⏰ ✓ 1 fuera de tiempo</span>;
+    if (f.ot === null) return <>—</>;
+    return <span className={`DC-guiaChip ${f.ot === 1 ? 'DC-guiaChipOTSi' : 'DC-guiaChipOTNo'}`}>{f.ot === 1 ? '✓ 1' : '✗ 0'}</span>;
   };
 
   // ── Detalle del día (2026-10-30) ──
@@ -2236,28 +2624,187 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   const [filasDiaOT, setFilasDiaOT] = useState<FilaGuia[]>([]);
   const [diaCacheOT, setDiaCacheOT] = useState<string | null>(null);
   const [cargandoDetalleOT, setCargandoDetalleOT] = useState(false);
+  // (2026-12-18) Día al que pertenece el detalle ABIERTO: distingue «cambió el
+  // día → cierra el modal» de «se abrió directo para el día que acaba de
+  // llegar» (el useEffect de [diaOT] ya no puede cerrar este último).
+  const [diaDetalleOT, setDiaDetalleOT] = useState<string | null>(null);
 
   const filasDetalleDia = useMemo(
     () => (detalleSegOT ? filasDiaOT.filter(f => segmentoDeFila(f) === detalleSegOT) : []),
     [detalleSegOT, filasDiaOT]
   );
 
-  const abrirDetalleSegmento = async (etiqueta: string) => {
-    const seg = SEGMENTOS_OT.find(s => s.etiqueta === etiqueta);
-    if (!seg || !diaOT) return;
+  const abrirDetalleSegmento = async (etiqueta: string, diaExplicito?: string) => {
+    // (2026-12-18) `diaExplicito`: apertura DIRECTA desde el clic en un
+    // segmento de la vista diaria — setDiaOT todavía no se refleja en el
+    // estado al momento de este handler (stale), así que el día viaja explícito.
+    const dia = diaExplicito ?? diaOT;
+    const seg = segmentosOTVista.find(s => s.etiqueta === etiqueta);
+    if (!seg || !dia) return;
     const clave = seg.clave as string;
     setDetalleSegOT(prev => (prev === clave ? null : clave)); // toggle al clicar la activa
-    if (diaCacheOT === diaOT) return;
+    setDiaDetalleOT(dia);
+    if (diaCacheOT === dia) return;
     setCargandoDetalleOT(true);
     try {
       const { filas } = await obtenerFilasGuias(new URLSearchParams({ pagina: '1', limite: '30000' }));
-      setFilasDiaOT(filas.filter(f => (f.fecha_emision || '').startsWith(diaOT)));
-      setDiaCacheOT(diaOT);
+      setFilasDiaOT(filas.filter(f => (f.fecha_emision || '').startsWith(dia)));
+      setDiaCacheOT(dia);
     } catch (err) {
       setErrorGuias(err instanceof Error ? err.message : 'Error al cargar el detalle del día');
       setDetalleSegOT(null);
     } finally {
       setCargandoDetalleOT(false);
+    }
+  };
+
+  // ── Modal «clientes del destinatario» (2026-12-18) ──
+  // Clic en una barra de «On Time por destinatario» → modal con las barras de
+  // los CLIENTES asociados a ese destinatario (Kabi vs FK Servicio Técnico)
+  // dentro de los filtros vigentes (incluido el zoom de día); clic en un
+  // cliente → tabla con SUS entregas. La base se consulta UNA vez por firma de
+  // filtros (patrón de diaCacheOT: /guias/filas limite=30000 + recorte y
+  // agregación client-side con segmentoDeFila — mismo criterio del % OT).
+  const [destModal, setDestModal] = useState<string | null>(null);
+  const [destModalCliente, setDestModalCliente] = useState<string | null>(null);
+  const [filasDestModal, setFilasDestModal] = useState<FilaGuia[]>([]);
+  const [destModalFirma, setDestModalFirma] = useState<string | null>(null);
+  const [cargandoDestModal, setCargandoDestModal] = useState(false);
+
+  // (2026-12-18) El modal abre DIRECTO en la TABLA de entregas del
+  // destinatario (pedido del área: sin paso intermedio); el desglose «Por
+  // cliente» queda como vista opcional dentro del modal.
+  const [destModalVista, setDestModalVista] = useState<'tabla' | 'clientes'>('tabla');
+
+  const abrirDestModal = async (destinatario: string) => {
+    setDestModal(destinatario);
+    setDestModalCliente(null);
+    setDestModalVista('tabla');
+    const firma = `${firmaFiltrosGuias()}|${diaOT ?? ''}`;
+    if (destModalFirma === firma && filasDestModal.length > 0) return; // cache fresca
+    setCargandoDestModal(true);
+    try {
+      const { filas } = await obtenerFilasGuias(new URLSearchParams({ pagina: '1', limite: '30000' }));
+      let base = filas.filter(f => (f.destinatario || '') === destinatario);
+      if (diaOT) base = base.filter(f => (f.fecha_emision || '').startsWith(diaOT));
+      setFilasDestModal(base);
+      setDestModalFirma(firma);
+    } catch (err) {
+      setErrorGuias(err instanceof Error ? err.message : 'Error al cargar las entregas del destinatario');
+      setDestModal(null);
+    } finally {
+      setCargandoDestModal(false);
+    }
+  };
+
+  const cerrarDestModal = () => {
+    setDestModal(null);
+    setDestModalCliente(null);
+  };
+
+  // Nivel 1: una barra por cliente TMS del destinatario (mismos conteos del
+  // % OT: justificadas/novedad cuentan como cumplidas, fuera de franja resta).
+  type ClienteDest = {
+    cliente: string;
+    cumplieron: number;
+    noCumplieron: number;
+    noCumplieronCita: number;
+    conNovedad: number;
+    devolucionTotal: number;
+    evaluables: number;
+    total: number;
+    pct: number;
+  };
+  // (2026-12-18) Filas visibles del destinatario: la leyenda-filtro del OT
+  // también acota el desglose (mismo criterio de ciudad/destinatario). Nivel 1,
+  // nivel 2 y el Excel del modal derivan TODOS de esta base.
+  const filasDestModalVis = useMemo(
+    () => (segSelOT.size > 0
+      ? filasDestModal.filter(f => segSelOT.has(segmentoDeFila(f)))
+      : filasDestModal),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filasDestModal, segSelOT]
+  );
+  const clientesDestModal = useMemo<ClienteDest[]>(() => {
+    if (!destModal) return [];
+    const m = new Map<string, ClienteDest>();
+    for (const f of filasDestModalVis) {
+      const cliente = etiquetaClienteTMS(f) || '(Sin cliente)';
+      const g = m.get(cliente) || {
+        cliente, cumplieron: 0, noCumplieron: 0, noCumplieronCita: 0,
+        conNovedad: 0, devolucionTotal: 0, evaluables: 0, total: 0, pct: 0,
+      };
+      g.total += 1;
+      const seg = segmentoDeFila(f);
+      if (seg === 'cumplieron') g.cumplieron += 1;
+      else if (seg === 'noCumplieron') g.noCumplieron += 1;
+      else if (seg === 'noCumplieronCita') g.noCumplieronCita += 1;
+      else if (seg === 'conNovedad') g.conNovedad += 1;
+      else if (seg === 'devolucionTotal') g.devolucionTotal += 1;
+      m.set(cliente, g);
+    }
+    return [...m.values()].map(g => {
+      const evaluables = g.cumplieron + g.noCumplieron + g.noCumplieronCita + g.conNovedad + g.devolucionTotal;
+      return {
+        ...g,
+        evaluables,
+        pct: evaluables > 0 ? Math.round(((g.cumplieron + g.conNovedad + g.devolucionTotal) / evaluables) * 1000) / 10 : 0,
+      };
+    }).sort((a, b) => b.evaluables - a.evaluables);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [destModal, filasDestModalVis]);
+
+  // Nivel 2: entregas del cliente elegido dentro del destinatario.
+  const filasDestModalCliente = useMemo(
+    () => (destModalCliente
+      ? filasDestModalVis.filter(f => (etiquetaClienteTMS(f) || '(Sin cliente)') === destModalCliente)
+      : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [destModalCliente, filasDestModalVis]
+  );
+
+  // Excel del modal: nivel 1 = resumen por cliente; nivel 2 = las entregas del
+  // cliente (misma fila analizadora del detalle del día).
+  // Filas visibles en la vista TABLA del modal (todas las del destinatario o
+  // solo las del cliente elegido desde «Por cliente»).
+  const filasTablaDestModal = destModalCliente ? filasDestModalCliente : filasDestModalVis;
+
+  const exportarDestModal = async () => {
+    if (!destModal) return;
+    track('export_excel', { origen: 'destinatario' });
+    const XLSX = await import('xlsx');
+    const wb = XLSX.utils.book_new();
+    const slug = destModal.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40);
+    // Vista tabla → las entregas visibles (todas o del cliente elegido);
+    // vista «Por cliente» → resumen por cliente. Ambas respetan la
+    // leyenda-filtro y el modo OT vía filasDestModalVis/segmentoDeFila.
+    if (destModalVista === 'tabla') {
+      const ws = XLSX.utils.json_to_sheet(filasTablaDestModal.map(filaOTExcel));
+      ws['!cols'] = [
+        { wch: 19 }, { wch: 13 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 14 },
+        { wch: 15 }, { wch: 12 }, { wch: 8 }, { wch: 16 }, { wch: 16 }, { wch: 20 },
+        { wch: 20 }, { wch: 18 }, { wch: 26 }, { wch: 10 }, { wch: 12 },
+        { wch: 8 }, { wch: 9 }, { wch: 12 }, { wch: 14 }, { wch: 20 },
+        { wch: 40 }, { wch: 18 },
+      ];
+      XLSX.utils.book_append_sheet(wb, ws, 'Entregas');
+      XLSX.writeFile(wb, `destinatario_${slug}${destModalCliente ? `_${destModalCliente.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30)}` : ''}_${format(new Date(), 'yyyy-MM-dd')}.xlsx`);
+    } else {
+      const ws = XLSX.utils.json_to_sheet(clientesDestModal.map(g => ({
+        'Destinatario': destModal,
+        'Cliente': g.cliente,
+        'Cumplieron': g.cumplieron,
+        'No cumplieron': g.noCumplieron,
+        'No cumplieron cita': g.noCumplieronCita,
+        'Con novedad': g.conNovedad,
+        'Devolución total': g.devolucionTotal,
+        'Evaluables': g.evaluables,
+        'Total guías': g.total,
+        '% OT': g.pct,
+      })));
+      ws['!cols'] = [{ wch: 30 }, { wch: 22 }, { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 12 }, { wch: 15 }, { wch: 11 }, { wch: 12 }, { wch: 8 }];
+      XLSX.utils.book_append_sheet(wb, ws, 'Clientes');
+      XLSX.writeFile(wb, `destinatario_${slug}_por-cliente_${format(new Date(), 'yyyy-MM-dd')}.xlsx`);
     }
   };
 
@@ -2304,7 +2851,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   };
 
   const exportarDetalleDia = async () => {
-    const seg = SEGMENTOS_OT.find(s => s.clave === detalleSegOT);
+    const seg = segmentosOTVista.find(s => s.clave === detalleSegOT);
     if (!seg || !filasDetalleDia.length) return;
     // (2026-10-31) Misma fila analizadora que la hoja «Guías» del export OT:
     // cálculo del OT adelante (emisión → promesa y su origen → entrega →
@@ -2315,7 +2862,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
     const ws = XLSX.utils.json_to_sheet(datos);
     ws['!cols'] = [
       { wch: 19 }, { wch: 13 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 14 },
-      { wch: 15 }, { wch: 12 }, { wch: 16 }, { wch: 16 }, { wch: 20 },
+      { wch: 15 }, { wch: 12 }, { wch: 8 }, { wch: 16 }, { wch: 16 }, { wch: 20 },
       { wch: 20 }, { wch: 18 }, { wch: 26 }, { wch: 10 }, { wch: 12 },
       { wch: 8 }, { wch: 9 }, { wch: 12 }, { wch: 14 }, { wch: 20 },
       { wch: 40 }, { wch: 18 },
@@ -2333,8 +2880,31 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
     window.addEventListener('keydown', fn);
     return () => window.removeEventListener('keydown', fn);
   }, [detalleSegOT]);
-  useEffect(() => { setDetalleSegOT(null); }, [diaOT]);
+  // (2026-12-18) El modal del detalle se cierra cuando el DÍA cambia — salvo
+  // cuando se abrió DIRECTO para el día que acaba de llegar (clic en segmento
+  // de la vista diaria): diaOT y diaDetalleOT cambian juntos y son iguales.
+  // (Reemplaza al viejo `useEffect([diaOT]) → cerrar` incondicional, que
+  // mataba la apertura directa.)
+  useEffect(() => {
+    if (detalleSegOT && diaDetalleOT && diaDetalleOT !== diaOT) {
+      setDetalleSegOT(null);
+      setDiaDetalleOT(null);
+    }
+  }, [diaOT, detalleSegOT, diaDetalleOT]);
   useEffect(() => { setDetalleSegOT(null); setDiaCacheOT(null); setFilasDiaOT([]); }, [filtrosAplicados, grupoAplicado]);
+  // (2026-12-18) Igual para el modal de clientes del destinatario: Escape lo
+  // cierra y cambiar el día o los filtros también (la base corresponde al
+  // filtro vigente; la firma de la cache evita servir datos viejos).
+  useEffect(() => {
+    if (!destModal) return;
+    const fn = (e: KeyboardEvent) => { if (e.key === 'Escape') cerrarDestModal(); };
+    window.addEventListener('keydown', fn);
+    return () => window.removeEventListener('keydown', fn);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [destModal]);
+  useEffect(() => { cerrarDestModal(); }, [diaOT]);
+  useEffect(() => { cerrarDestModal(); setDestModalFirma(null); setFilasDestModal([]); }, [filtrosAplicados, grupoAplicado]);
+  useEffect(() => { cerrarDestModal(); }, [destAplicado, tipoServAplicado, trazaActiva]);
 
   // Export Excel (.xlsx) del gráfico «On Time por período»: 2 hojas —
   // ① «On Time»: la serie de la VISTA ACTIVA con el % OT por período;
@@ -2356,18 +2926,24 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
       const resumenSel = (b: BucketOT) => {
         const sel = (clave: string) =>
           !filtrandoSeg || segSelOT.has(clave) ? (b[clave as keyof BucketOT] as number) : 0;
-        const c = sel('cumplieron'), n = sel('noCumplieron'), j = sel('conNovedad');
-        const evaluables = c + n + j;
+        const c = sel('cumplieron'), n = sel('noCumplieron'), ncc = sel('noCumplieronCita'), j = sel('conNovedad'), dt = sel('devolucionTotal');
+        const evaluables = c + n + ncc + j + dt;
         return {
           sel,
           evaluables,
-          total: SEGMENTOS_OT.reduce((a, s) => a + sel(s.clave as string), 0),
-          pct: c + n > 0 ? Math.round(((c + j) / evaluables) * 1000) / 10 : null,
+          total: segmentosOTVista.reduce((a, s) => a + sel(s.clave as string), 0),
+          pct: c + n + ncc > 0 ? Math.round(((c + j + dt) / evaluables) * 1000) / 10 : null,
         };
       };
 
       // ① Hoja «On Time»: filas de la vista activa (día en zoom → UNA fila).
+      // (2026-12-18) Los DOS % viajan siempre: el del MODO activo en «% OT»
+      // (segmentos de esa serie) y el del otro modo en su columna gemela —
+      // el área pidió ver ajustado y ácido lado a lado.
       const bucketsHoja: BucketOT[] = diaOT && bucketDiaOT ? [bucketDiaOT] : dataOT;
+      const otraSerie = otAcido
+        ? (vistaOT === 'mensual' ? serieOTMensual : serieOTDiaria)
+        : (vistaOT === 'mensual' ? serieOTMensualAcida : serieOTDiariaAcida);
       const hojaOT = bucketsHoja.map(b => {
         const r = resumenSel(b);
         const fila: Record<string, string | number> = { 'Período': b.periodo };
@@ -2375,6 +2951,9 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
         fila['Evaluables'] = r.evaluables;
         fila['Total'] = r.total;
         fila['% OT'] = r.pct ?? '';
+        fila[otAcido ? '% OT ajustado' : '% OT ácido'] = pctOT(
+          otraSerie.find(x => x.periodo === b.periodo) ?? { cumplieron: 0, conNovedad: 0, evaluables: 0 }
+        ) ?? '';
         return fila;
       });
 
@@ -2385,6 +2964,10 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
       let filasHoja = filas;
       if (diaZoom) filasHoja = filasHoja.filter(f => (f.fecha_emision || '').startsWith(diaZoom));
       if (filtrandoSeg) filasHoja = filasHoja.filter(f => segSelOT.has(segmentoDeFila(f)));
+      // (2026-12-18, pedido del área) filaOTExcel ya viaja SIN «F. Cita» en
+      // TODOS los Excel del OT (gráfico, detalle del día y destinatario) —
+      // la cita juzgada se refleja en «F. Promesa» (origen CITA) y la franja
+      // en «Franja cita». El informe general (filaGuiaAExport) la conserva.
       const hojaGuias = filasHoja.map(filaOTExcel);
 
       const XLSX = await import('xlsx');
@@ -2395,7 +2978,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
       const wsGuias = XLSX.utils.json_to_sheet(hojaGuias);
       wsGuias['!cols'] = [
         { wch: 19 }, { wch: 13 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 14 },
-        { wch: 15 }, { wch: 12 }, { wch: 16 }, { wch: 16 }, { wch: 20 },
+        { wch: 15 }, { wch: 12 }, { wch: 8 }, { wch: 16 }, { wch: 16 }, { wch: 20 },
         { wch: 20 }, { wch: 18 }, { wch: 26 }, { wch: 10 }, { wch: 12 },
         { wch: 8 }, { wch: 9 }, { wch: 12 }, { wch: 14 }, { wch: 20 },
         { wch: 40 }, { wch: 18 },
@@ -2747,15 +3330,15 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
         </div>
       </header>
 
-      {/* Filtros + breadcrumb de período (rediseño UX 2026-10-30):
-          - Escritorio: UNA fila (Año · Mes · Cliente · Filtrar a la derecha).
-          - Móvil: panel plegable compacto (Año/Mes en 2 columnas, Cliente y
-            Filtrar a ancho completo); contraído muestra un resumen discreto.
-          - Debajo, SIEMPRE visible, el breadcrumb de navegación «Histórico ›
-            2026 › Septiembre › día»: niveles anteriores clicables para
-            volver, último = ubicación actual. Cliente/trazabilidad siguen
-            como chips (filtros, no navegación). */}
-      <div className="DC-filtrosSection">
+      {/* Filtros + chips de filtros activos + miga (rediseño 2026-12-18):
+          - Escritorio: UNA fila compacta con etiquetas ARRIBA de cada
+            selector, el segmento OT y Filtrar integrados.
+          - Segunda fila: filtros activos como chips «Categoría: valor»
+            (removibles UNO a UNO + «Limpiar filtros»); sin chips si todo
+            está en «Todos».
+          - Miga de período SOLO navegación (diferenciada de los chips).
+          - `DC-actualizando`: barra fina verde mientras cargan los datos. */}
+      <div className={`DC-filtrosSection ${cargandoGuias ? 'DC-actualizando' : ''}`}>
         <button
           className="DC-filtrosToggle"
           onClick={() => {
@@ -2767,7 +3350,6 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
           aria-expanded={filtrosAbiertos}
           aria-controls="dc-filtros-panel"
         >
-          <span aria-hidden="true">⚙</span>
           <span>Filtros</span>
           {!filtrosAbiertos && <span className="DC-filtrosResumen">{resumenFiltros}</span>}
           <span className="DC-filtrosToggleFlecha" style={{ transform: filtrosAbiertos ? 'rotate(180deg)' : 'none' }}>▾</span>
@@ -2775,7 +3357,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
         <div id="dc-filtros-panel" className={`DC-filtrosPanel ${filtrosAbiertos ? '' : 'DC-filtrosOcultos'}`}>
           {/* Año */}
           <div className="DC-filtroGrupo DC-filtroAnio">
-            <label>Año:</label>
+            <label>Año</label>
             <div className="DC-dropdownFiltro">
               <button className="DC-dropdownFiltroBtn" onClick={() => { setDropdownAnioAbierto(!dropdownAnioAbierto); setDropdownMesAbierto(false); setDropdownGrupoAbierto(false); setDestDropdownAbierto(false); setTipoServDropdownAbierto(false); }}>
                 <span className="DC-dropdownFiltroTexto">
@@ -2810,7 +3392,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
 
           {/* Mes */}
           <div className="DC-filtroGrupo DC-filtroMes">
-            <label>Mes:</label>
+            <label>Mes</label>
             <div className="DC-dropdownFiltro">
               <button className="DC-dropdownFiltroBtn" onClick={() => { setDropdownMesAbierto(!dropdownMesAbierto); setDropdownAnioAbierto(false); setDropdownGrupoAbierto(false); setDestDropdownAbierto(false); setTipoServDropdownAbierto(false); }}>
                 <span className="DC-dropdownFiltroTexto">
@@ -2850,7 +3432,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
               backend en /guias). Oculto si el cliente no tiene sub-grupos. */}
           {gruposCliente.length > 1 && (
             <div className="DC-filtroGrupo DC-filtroCliente">
-              <label title="Sub-grupo del cliente en el TMS (Fresenius Kabi / FK Servicio Técnico)">Cliente interno:</label>
+              <label title="Sub-grupo del cliente en el TMS (Fresenius Kabi / FK Servicio Técnico)">Cliente interno</label>
               <div className="DC-dropdownFiltro">
                 <button className="DC-dropdownFiltroBtn" onClick={() => { setDropdownGrupoAbierto(!dropdownGrupoAbierto); setDropdownAnioAbierto(false); setDropdownMesAbierto(false); setDestDropdownAbierto(false); setTipoServDropdownAbierto(false); }}>
                   <span className="DC-dropdownFiltroTexto">{grupoSeleccionado ?? 'Todos'}</span>
@@ -2877,7 +3459,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
           {/* (2026-10-30) Cliente final = destinatario del TMS: autocomplete
               desde la 5ª letra + multi-selección; se aplica con Filtrar. */}
           <div className="DC-filtroGrupo DC-filtroDestFinal">
-            <label title="Destinatario de la guía en el TMS">Cliente final:</label>
+            <label title="Destinatario de la guía en el TMS">Cliente final</label>
             <div className="DC-dropdownFiltro">
               <button
                 className="DC-dropdownFiltroBtn"
@@ -2933,7 +3515,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
           {/* (2026-11-03) Tipo servicio (fórmula BB del Excel OT): 5 opciones
               fijas, multi-selección; se aplica con Filtrar. */}
           <div className="DC-filtroGrupo DC-filtroTipoServ">
-            <label title="Tipo de servicio derivado de la guía y el cliente (fórmula del Excel OT)">Tipo servicio:</label>
+            <label title="Tipo de servicio derivado de la guía y el cliente (fórmula del Excel OT)">Servicio</label>
             <div className="DC-dropdownFiltro">
               <button
                 className="DC-dropdownFiltroBtn"
@@ -2978,10 +3560,105 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
             </div>
           </div>
 
-          <button className="DC-botonActualizar" onClick={() => { aplicarFiltros(); setDropdownAnioAbierto(false); setDropdownMesAbierto(false); setDropdownGrupoAbierto(false); setDestDropdownAbierto(false); setTipoServDropdownAbierto(false); }}>
-            Filtrar
-          </button>
+          {/* (2026-12-18) Modo global del OT: AJUSTADO (oficial, de primeras)
+              ⇄ ÁCIDO (como se calculaba antes del ajuste de la cita de
+              entrega, juzgado contra la promesa de tarifa). Aplica AL INSTANTE
+              (sin «Filtrar»: las series ya vienen del backend) y afecta TODO
+              el dashboard: OT por período, On Time vs meta, tacómetro,
+              ciudad/destinatario y el modal de destinatario. */}
+          {serieOTAcidaActiva && (
+            <div className="DC-filtroGrupo DC-filtroOTModo">
+              <label title="Cómo se calcula el On Time que ves en todo el dashboard">OT</label>
+              <div className="DC-segmentoOT" role="group" aria-label="Modo del On Time">
+                <button
+                  type="button"
+                  className={`DC-segmentoOTBtn ${!otAcido ? 'DC-segmentoOTBtnActivo' : ''}`}
+                  onClick={() => setOtAcido(false)}
+                  title="Cálculo oficial: la cita de entrega manda, medida POR DÍA (la franja es informativa)"
+                >Ajustado</button>
+                <button
+                  type="button"
+                  className={`DC-segmentoOTBtn ${otAcido ? 'DC-segmentoOTBtnActivo' : ''}`}
+                  onClick={() => setOtAcido(true)}
+                  title="Medición estricta: juzgada contra la promesa de tarifa y con la franja de la cita al detalle (fuera de franja = «No cumplieron cita»)"
+                >Ácido</button>
+              </div>
+            </div>
+          )}
+
+          <div className="DC-filtroAccion">
+            <label aria-hidden="true">&nbsp;</label>
+            <button
+              className="DC-botonActualizar"
+              disabled={cargandoGuias}
+              onClick={() => { aplicarFiltros(); setDropdownAnioAbierto(false); setDropdownMesAbierto(false); setDropdownGrupoAbierto(false); setDestDropdownAbierto(false); setTipoServDropdownAbierto(false); }}
+            >
+              {cargandoGuias ? 'Actualizando…' : 'Filtrar'}
+            </button>
+          </div>
         </div>
+
+        {/* (2026-12-18) Filtros ACTIVOS como chips: una fila compacta con
+            «Categoría: valor», removibles UNO A UNO (sin tocar los demás) +
+            «Limpiar filtros» discreto. Los campos en «Todos» NO aparecen.
+            La miga de abajo queda solo como NAVEGACIÓN (diferenciada). */}
+        {(filtrosAplicados.anios.length > 0 || filtrosAplicados.meses.length > 0 || diaOT
+          || grupoAplicado || trazaActiva || destAplicado.length > 0 || tipoServAplicado.length > 0
+          || segSelOT.size > 0) && (
+          <div className="DC-filtrosChips">
+            {filtrosAplicados.anios.map(a => (
+              <button key={`fa-${a}`} type="button" className="DC-chipFiltro" onClick={() => quitarAnioMiga(a)} title={`Quitar el filtro Año: ${a}`}>
+                <span className="DC-chipFiltroCat">Año</span> {a} <span className="DC-chipFiltroX" aria-hidden="true">✕</span>
+              </button>
+            ))}
+            {filtrosAplicados.meses.map(m => (
+              <button key={`fm-${m}`} type="button" className="DC-chipFiltro" onClick={() => quitarMesMiga(m)} title={`Quitar el filtro Mes: ${MESES.find(x => x.valor === m)?.nombre ?? ''}`}>
+                <span className="DC-chipFiltroCat">Mes</span> {MESES.find(x => x.valor === m)?.nombre ?? m} <span className="DC-chipFiltroX" aria-hidden="true">✕</span>
+              </button>
+            ))}
+            {diaOT && (
+              <button type="button" className="DC-chipFiltro" onClick={quitarDiaMiga} title="Salir del zoom de día (vuelve a la vista diaria del período)">
+                <span className="DC-chipFiltroCat">Día</span> {format(parseISO(diaOT), "d 'de' MMMM", { locale: es })} <span className="DC-chipFiltroX" aria-hidden="true">✕</span>
+              </button>
+            )}
+            {grupoAplicado && (
+              <button type="button" className="DC-chipFiltro" onClick={quitarGrupoMiga} title="Quitar el filtro de cliente interno">
+                <span className="DC-chipFiltroCat">Cliente interno</span> {grupoAplicado} <span className="DC-chipFiltroX" aria-hidden="true">✕</span>
+              </button>
+            )}
+            {destAplicado.map(v => (
+              <button key={`fd-${v}`} type="button" className="DC-chipFiltro" onClick={() => quitarDestValor(v)} title={`Quitar el destinatario ${v}`}>
+                <span className="DC-chipFiltroCat">Cliente final</span> {v.length > 26 ? `${v.slice(0, 25)}…` : v} <span className="DC-chipFiltroX" aria-hidden="true">✕</span>
+              </button>
+            ))}
+            {tipoServAplicado.map(v => (
+              <button key={`ft-${v}`} type="button" className="DC-chipFiltro" onClick={() => quitarTipoServValor(v)} title={`Quitar el tipo de servicio ${v}`}>
+                <span className="DC-chipFiltroCat">Servicio</span> {v} <span className="DC-chipFiltroX" aria-hidden="true">✕</span>
+              </button>
+            ))}
+            {/* (2026-12-18) Filtro de ESTADOS de la leyenda del OT: también es
+                un filtro activo — un chip por estado seleccionado (removible
+                UNO a UNO; aplica a ambos gráficos OT, ciudad/destinatario y
+                el modal de destinatario). */}
+            {[...segSelOT].map(clave => {
+              const seg = segmentosOTVista.find(s => s.clave === clave);
+              if (!seg) return null;
+              return (
+                <button key={`fe-${clave}`} type="button" className="DC-chipFiltro" onClick={() => alternarSegmentoOT(clave)} title={`Quitar el estado ${seg.etiqueta} del filtro de estados`}>
+                  <span className="DC-chipFiltroCat">Estado</span> {seg.etiqueta} <span className="DC-chipFiltroX" aria-hidden="true">✕</span>
+                </button>
+              );
+            })}
+            {trazaActiva && (
+              <button type="button" className="DC-chipFiltro" onClick={limpiarTraza} title="Quitar la búsqueda de trazabilidad">
+                <span className="DC-chipFiltroCat">Búsqueda</span> {trazaActiva} <span className="DC-chipFiltroX" aria-hidden="true">✕</span>
+              </button>
+            )}
+            <button type="button" className="DC-limpiarFiltros" onClick={limpiarFiltros} title="Volver a los filtros con que carga la página (año actual, sin mes, servicio CARGA en el portal)">
+              Limpiar filtros
+            </button>
+          </div>
+        )}
 
         {/* Breadcrumb de período — SIEMPRE visible (ubicación actual clara):
             raíz «Histórico» › años › meses › día en zoom. Los niveles
@@ -3031,35 +3708,14 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
             {diaOT && bucketDiaOT && (
               <li>
                 <span className="DC-bcActual" aria-current="page">
-                  <span aria-hidden="true">📅</span> {format(parseISO(diaOT), "d 'de' MMMM", { locale: es })}
+                  {format(parseISO(diaOT), "d 'de' MMMM", { locale: es })}
                 </span>
               </li>
             )}
           </ol>
-          {(grupoAplicado || trazaActiva || destAplicado.length > 0 || tipoServAplicado.length > 0) && (
-            <div className="DC-bcChips">
-              {grupoAplicado && (
-                <button type="button" className="DC-miga" onClick={quitarGrupoMiga} title="Quitar el filtro de cliente interno">
-                  👥 {grupoAplicado} <span className="DC-migaX">✕</span>
-                </button>
-              )}
-              {destAplicado.length > 0 && (
-                <button type="button" className="DC-miga" onClick={quitarDestMiga} title="Quitar el filtro de cliente final">
-                  🎭 {destAplicado.length === 1 ? (destAplicado[0].length > 22 ? `${destAplicado[0].slice(0, 21)}…` : destAplicado[0]) : `${destAplicado.length} clientes finales`} <span className="DC-migaX">✕</span>
-                </button>
-              )}
-              {tipoServAplicado.length > 0 && (
-                <button type="button" className="DC-miga" onClick={quitarTipoServMiga} title="Quitar el filtro de tipo de servicio">
-                  🚚 {tipoServAplicado.length === 1 ? tipoServAplicado[0] : `${tipoServAplicado.length} tipos de servicio`} <span className="DC-migaX">✕</span>
-                </button>
-              )}
-              {trazaActiva && (
-                <button type="button" className="DC-miga" onClick={limpiarTraza} title="Quitar la trazabilidad">
-                  🔎 {trazaActiva} <span className="DC-migaX">✕</span>
-                </button>
-              )}
-            </div>
-          )}
+          {/* (2026-12-18) La miga quedó SOLO navegación (ruta de período, sin
+              chips): los filtros activos removibles viven en la fila de chips
+              DC-filtrosChips — visual y funcionalmente diferenciados. */}
         </nav>
       </div>
 
@@ -3094,20 +3750,22 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
                 <button
                   type="button"
                   role="tab"
+                  aria-selected={pestanaPortal === 'trazabilidad'}
+                  className={`DC-pestanaBtn ${pestanaPortal === 'trazabilidad' ? 'DC-pestanaBtnActiva' : ''}`}
+                  onClick={() => cambiarPestana('trazabilidad')}
+                >
+                  {/* (2026-12-18) Renombrada a pedido del área — el slug de la
+                      URL/telemetría sigue siendo 'trazabilidad' (nada rompe). */}
+                  🧭 Consulta tu guía
+                </button>
+                <button
+                  type="button"
+                  role="tab"
                   aria-selected={pestanaPortal === 'operacion'}
                   className={`DC-pestanaBtn ${pestanaPortal === 'operacion' ? 'DC-pestanaBtnActiva' : ''}`}
                   onClick={() => cambiarPestana('operacion')}
                 >
                   🚛 Operación
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={pestanaPortal === 'trazabilidad'}
-                  className={`DC-pestanaBtn ${pestanaPortal === 'trazabilidad' ? 'DC-pestanaBtnActiva' : ''}`}
-                  onClick={() => cambiarPestana('trazabilidad')}
-                >
-                  🧭 Trazabilidad
                 </button>
               </div>
             )}
@@ -3119,14 +3777,6 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
                 tabla bajo demanda (carga perezosa — /pendientes NO se
                 consulta con la carga de la página). */}
             {modoExterno && pestanaPortal === 'operacion' && (() => {
-              // «No aplica» = no evaluables − pendientes − vencidas (las
-              // anuladas/novedad ya están en los evaluables del resumen).
-              const noAplica = Math.max(
-                0,
-                (resumenGuias?.ot_no_evaluables ?? 0)
-                  - (resumenGuias?.ot_pendientes ?? 0)
-                  - (resumenGuias?.ot_pendientes_vencidas ?? 0),
-              );
               return (
                 <div className="DC-opStats">
                   {([
@@ -3142,10 +3792,13 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
                       <span className="DC-opStatLabel">{c.etiqueta}</span>
                     </div>
                   ))}
+                  {/* (2026-12-18) La card «No aplica» se QUITÓ a pedido del
+                      área; entra «Devoluciones totales» (contador gratis del
+                      resumen ot_devolucion_total). */}
                   {([
                     { seccion: 'vencidas', icono: '🔴', etiqueta: 'Pendientes vencidas', valor: resumenGuias?.ot_pendientes_vencidas },
                     { seccion: 'pendientes', icono: '🕒', etiqueta: 'Pendientes en curso', valor: resumenGuias?.ot_pendientes },
-                    { seccion: 'no_aplica', icono: '⚪', etiqueta: 'No aplica', valor: noAplica },
+                    { seccion: 'devoluciones', icono: '↩', etiqueta: 'Devoluciones totales', valor: resumenGuias?.ot_devolucion_total },
                   ] as const).map(c => (
                     <button
                       key={c.seccion}
@@ -3200,16 +3853,19 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
                 vencidas: '🔴 Pendientes vencidas',
                 pendientes: '🕒 Pendientes en curso',
                 no_aplica: '⚪ No aplica',
+                devoluciones: '↩ Devoluciones totales',
               };
               const subs: Record<SeccionPend, string> = {
                 vencidas: 'En curso que ya pasaron su cita o fecha promesa sin entrega — de la más atrasada a la menos',
                 pendientes: 'En curso aún dentro de su cita o fecha promesa — la que vence primero arriba',
                 no_aplica: 'Sin cita ni fecha promesa evaluable — fuera del % OT — la más reciente primero',
+                devoluciones: 'La carga volvió completa al remitente (novedad DEVOLUCIÓN TOTAL) — cuentan como cumplidas en el % OT; la más reciente primero',
               };
               const vacios: Record<SeccionPend, string> = {
                 vencidas: 'No hay guías pendientes vencidas',
                 pendientes: 'No hay guías en curso pendientes',
                 no_aplica: 'No hay guías sin promesa evaluable',
+                devoluciones: 'No hay devoluciones totales en el período',
               };
               return (
                 <div className="IG-graficoContainer DC-opCard DC-pendCard">
@@ -3388,60 +4044,70 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
                           className="DC-opVehiculoAviso"
                           title="Ninguna de las guías de este vehículo aparece en las remesas del manifiesto vigente de Monitor: la posición puede ser de otro despacho de la placa (p. ej. de otro cliente) y no del viaje de esta guía."
                         >
-                          🚨 Posible carro sin planillar
+                          <FaExclamationTriangle aria-hidden /> Posible carro sin planillar
                         </p>
                       )}
-                      {/* RESUMEN: destino (principal) + ESTADO ACTUAL en badge
-                          (lo primero que el cliente quiere saber). */}
+                      {/* (2026-12-18, rediseño) RESUMEN en TRES bloques sobre
+                          superficie neutra: Destino · Estado actual (+ETA) ·
+                          Cumplimiento (OT ajustado | OT ácido en paralelo).
+                          Solo presentación — los veredictos y textos largos
+                          se calculan igual y viven en los title/tooltips. */}
                       <div className="DC-opResumen">
-                        <div className="DC-opResumenDestino">
-                          <span className="DC-opDestacadoTitulo">📥 Destino</span>
-                          <span className="DC-opDestacadoNombre">{d.NomDes || '—'}</span>
-                          <div className="DC-opDestacadoChips">
-                            {ciudad && <span className="DC-opChip DC-opChipCiudad">📍 {ciudad}</span>}
-                            {resultadoGuiaOp.placa && <span className="DC-opChip DC-opChipPlaca" title="Vehículo que transportó la guía (TMS)">🚛 {resultadoGuiaOp.placa}</span>}
-                            {d.quienrecibe && <span className="DC-opChip">Recibió: {d.quienrecibe}</span>}
+                        {/* B1 · Destino */}
+                        <div className="DC-opBloque DC-opBloqueDest">
+                          <span className="DC-opBloqueTitulo"><FaMapMarkerAlt aria-hidden /> Destino</span>
+                          <span className="DC-opDestNombre">
+                            {(d.NomDes || '—').toLowerCase().replace(/(^|[\s.])\p{L}/gu, (m: string) => m.toUpperCase())}
+                          </span>
+                          <div className="DC-opTags">
+                            {ciudad && <span className="DC-opTag DC-opTagCiudad"><FaMapMarkerAlt size={11} aria-hidden /> {ciudad}</span>}
+                            {resultadoGuiaOp.placa && (
+                              <span className="DC-opTag DC-opTagPlaca" title="Vehículo que transportó la guía (TMS)">
+                                <FaTruck size={11} aria-hidden /> {resultadoGuiaOp.placa}
+                              </span>
+                            )}
+                            {d.quienrecibe && (
+                              <span className="DC-opTag" title="Quien recibió la entrega">
+                                <FaUserCheck size={11} aria-hidden /> {d.quienrecibe}
+                              </span>
+                            )}
                           </div>
                         </div>
-                        <div className="DC-opEstadoActual">
-                          <span className="DC-opEstadoLabel">Estado actual</span>
-                          <span className={`DC-opEstadoChip ${esEntregada ? 'DC-opEstadoChipOk' : 'DC-opEstadoChipCurso'}`}>
+
+                        {/* B2 · Estado actual (protagonista) + ETA discreta */}
+                        <div className="DC-opBloque DC-opBloqueEstado">
+                          <span className="DC-opBloqueTitulo"><FaInfoCircle aria-hidden /> Estado actual</span>
+                          <span className={`DC-opBadgeEstado ${esEntregada ? 'DC-opBadgeOk' : 'DC-opBadgeCurso'}`}>
                             {d.Estado || '—'}
                           </span>
                           {d.FecEst && (
-                            <span className="DC-opEstadoFecha">
+                            <span className="DC-opBloqueSub">
                               {formatearFecha(String(d.FecEst).slice(0, 10)).replaceAll('-', '/')}
                             </span>
                           )}
+                          {/* (2026-11-09) ETA del vehículo (API Monitor Mayasoft)
+                              como etiqueta discreta bajo el estado; detalle
+                              completo en el panel del vehículo de abajo.
+                              (2026-11-11) Sin coincidencia de guías en el
+                              manifiesto la ETA es de OTRO viaje: el CLIENTE
+                              externo no la ve; tampoco con manifiesto
+                              Finalizado (caso 801227068). */}
+                          {resultadoGuiaOp.vehiculo?.ok && resultadoGuiaOp.vehiculo.existe
+                            && resultadoGuiaOp.vehiculo.vehiculo?.eta_fecha
+                            && String(resultadoGuiaOp.vehiculo.vehiculo.estado_viaje || '').trim().toLowerCase() !== 'finalizado'
+                            && !ocultarMonitorSinCoincidencia(resultadoGuiaOp.vehiculo.vehiculo, datosUsuario?.perfil, esVisualizadorAdicional) && (() => {
+                            const v = resultadoGuiaOp.vehiculo!.vehiculo!;
+                            return (
+                              <span
+                                className="DC-opTag DC-opTagEta"
+                                title="Hora estimada de llegada según el GPS del vehículo (API Monitor Mayasoft)"
+                              >
+                                <FaClock size={11} aria-hidden /> ETA {fechaMov(v.eta_fecha)}
+                                {v.eta_distancia_km != null ? ` · ${v.eta_distancia_km} km` : ''}
+                              </span>
+                            );
+                          })()}
                         </div>
-                        {/* (2026-11-09) ETA del vehículo (API Monitor Mayasoft)
-                            PROMOVIDA al resumen — entre «Estado actual» y «On
-                            Time», que es lo primero que el cliente quiere ver;
-                            el detalle completo sigue en el panel 🚛 de abajo. */}
-                        {resultadoGuiaOp.vehiculo?.ok && resultadoGuiaOp.vehiculo.existe
-                          && resultadoGuiaOp.vehiculo.vehiculo?.eta_fecha
-                          // (2026-11-11) Sin coincidencia de guías en el
-                          // manifiesto, la ETA es de OTRO viaje: el CLIENTE
-                          // externo no la ve (perfiles internos sí, con el
-                          // aviso en el panel 🚛). Tampoco si el manifiesto
-                          // está Finalizado — la ETA sería de un viaje que ya
-                          // terminó (caso 801227068: ETA de hace 2 meses).
-                          && String(resultadoGuiaOp.vehiculo.vehiculo.estado_viaje || '').trim().toLowerCase() !== 'finalizado'
-                          && !ocultarMonitorSinCoincidencia(resultadoGuiaOp.vehiculo.vehiculo, datosUsuario?.perfil, esVisualizadorAdicional) && (() => {
-                          const v = resultadoGuiaOp.vehiculo!.vehiculo!;
-                          return (
-                            <div
-                              className="DC-opEstadoActual DC-opEta"
-                              title="Hora estimada de llegada según el GPS del vehículo (API Monitor Mayasoft)"
-                            >
-                              <span className="DC-opEstadoLabel">ETA</span>
-                              <span className="DC-opEstadoChip DC-opEstadoChipCurso">🕒 {fechaMov(v.eta_fecha)}</span>
-                              {v.eta_distancia_km != null && (
-                                <span className="DC-opEstadoFecha">{v.eta_distancia_km} km</span>
-                              )}
-                            </div>
-                          );
-                        })()}
                         {/* (2026-10-31) Veredicto OT de la guía — mismo cálculo
                             del informe (backend _calcular_ot_filas, lógica del
                             Excel real): en curso se juzga contra HOY y la
@@ -3488,7 +4154,16 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
                           } else if (ot.ot === 1) {
                             chip = '✔ Cumplió';
                             clase = 'DC-opChipOTOk';
-                            detalle = `Entrega ${fmt(ot.fecha_entrega)} ≤ ${lblRef} ${fmt(fechaRef || '')}`;
+                            detalle = `Entrega ${fmt(ot.fecha_entrega)} ≤ ${lblRef} ${fmt(fechaRef || '')}`
+                              + (ot.no_cumplio_cita
+                                ? ` — llegó ${ot.hora_llegada || '—'} tras el cierre de la franja (informativo: cumple por día)`
+                                : '');
+                          } else if (ot.ot === 0 && ot.no_cumplio_cita) {
+                            // (2026-12-18) El día de la cita pero DESPUÉS del
+                            // cierre de la franja horaria — chip propio.
+                            chip = '⏰ Fuera de tiempo';
+                            clase = 'DC-opChipOTNoCita';
+                            detalle = `Entregada ${fmt(ot.fecha_entrega)} tras el cierre de la franja${ot.hora_llegada ? ` (llegó ${ot.hora_llegada})` : ''}`;
                           } else if (ot.ot === 0) {
                             chip = '✘ No cumplió';
                             clase = 'DC-opChipOTNo';
@@ -3505,11 +4180,95 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
                             ot.tipo_servicio ? `Tipo ${ot.tipo_servicio}${ot.ruta ? ` · ruta ${ot.ruta.toLowerCase()}` : ''}` : null,
                             ot.dias_habiles != null ? `${ot.dias_habiles} días hábiles hasta la entrega` : null,
                           ].filter(Boolean).join('\n');
+                          // (2026-12-18) OT ÁCIDO — la Trazabilidad muestra los
+                          // DOS veredictos: medición estricta contra la promesa
+                          // de TARIFA (sin cita; la franja incumplida castiga).
+                          // Solo si el backend manda los campos (degradación).
+                          const tieneAcido = ot.ot_acido !== undefined || ot.fecha_promesa_tarifa !== undefined;
+                          const fechaTarifa = ot.fecha_promesa_tarifa as string | undefined;
+                          let chipA = 'No aplica', claseA = 'DC-opChipOTSin', detalleA = '';
+                          if (ot.anulada) {
+                            chipA = '⊘ Anulada'; claseA = 'DC-opChipOTJust';
+                            detalleA = 'Guía anulada — cuenta como cumplida';
+                          } else if (ot.devolucion_total) {
+                            chipA = '↩ Devolución total'; claseA = 'DC-opChipOTJust';
+                            detalleA = 'La carga se devolvió completa al remitente — cuenta como cumplida';
+                          } else if (conNovedad) {
+                            chipA = '✔ Con novedad'; claseA = 'DC-opChipOTJust';
+                            detalleA = ot.entregada ? 'Cuenta como cumplida' : 'En curso — cuenta como cumplida';
+                          } else if (ot.pendiente) {
+                            chipA = ot.ot_acido_vencida ? '🕒 Pendiente (vencida)' : '🕒 Pendiente';
+                            claseA = 'DC-opChipOTPend';
+                            detalleA = fechaTarifa
+                              ? `Promesa tarifa ${fmt(fechaTarifa)}${ot.ot_acido_vencida ? ' ya venció' : ' aún no vence'} — fuera del % mientras esté en curso`
+                              : 'En curso — fuera del % OT';
+                          } else if (ot.no_cumplio_cita) {
+                            chipA = '⏰ Fuera de tiempo'; claseA = 'DC-opChipOTNoCita';
+                            detalleA = `Llegó ${ot.hora_llegada || '—'} tras el cierre de la franja${ot.franja_cita ? ` (${ot.franja_cita})` : ''} — incumplimiento en el ácido`;
+                          } else if (ot.ot_acido === 1) {
+                            chipA = '✔ Cumplió'; claseA = 'DC-opChipOTOk';
+                            detalleA = `Entrega ${fmt(ot.fecha_entrega)} ≤ promesa tarifa ${fmt(fechaTarifa || '')}`;
+                          } else if (ot.ot_acido === 0) {
+                            chipA = '✘ No cumplió'; claseA = 'DC-opChipOTNo';
+                            detalleA = `Entrega ${fmt(ot.fecha_entrega)} > promesa tarifa ${fmt(fechaTarifa || '')}`;
+                          } else if (ot.entregada) {
+                            detalleA = 'Entregada sin promesa de tarifa evaluable';
+                          } else {
+                            detalleA = 'En curso sin promesa evaluable';
+                          }
+                          // (2026-12-18) Etiqueta corta y variante de color de
+                          // cada tarjeta (verde cumple / rojo incumple / neutro
+                          // los demás) — reusa los chips ya calculados.
+                          const corto = (c: string) => c.replace(/^[^\p{L}\p{N}]+\s*/u, '');
+                          const variante = (cl: string) => cl.includes('OTOk') ? 'ok'
+                            : (cl.includes('OTNo')) ? 'no'
+                            : cl.includes('OTPend') ? 'pend'
+                            : cl.includes('OTJust') ? 'just'
+                            : 'sin';
+                          // Retraso real vs la franja (si incumplió y hay horas).
+                          const minHoraTxt = (t?: string) => {
+                            const m = /^(\d{1,2}):(\d{2})/.exec(t || '');
+                            return m ? +m[1] * 60 + +m[2] : null;
+                          };
+                          const finFranja = ot.franja_cita ? minHoraTxt(ot.franja_cita.split('–')[1] || '') : null;
+                          const minLlegada = minHoraTxt(ot.hora_llegada);
+                          const retrasoTxt = (ot.no_cumplio_cita && finFranja != null && minLlegada != null && minLlegada > finFranja)
+                            ? (() => {
+                                const r = minLlegada - finFranja;
+                                const h = Math.floor(r / 60), mm = r % 60;
+                                return h ? `${h} h${mm ? ` ${mm} min` : ''}` : `${mm} min`;
+                              })()
+                            : null;
                           return (
-                            <div className="DC-opEstadoActual DC-opOT" title={title}>
-                              <span className="DC-opEstadoLabel">On Time</span>
-                              <span className={`DC-opEstadoChip ${clase}`}>{chip}</span>
-                              {detalle && <span className="DC-opEstadoFecha">{detalle}</span>}
+                            <div className="DC-opBloque DC-opBloqueOT">
+                              <span className="DC-opBloqueTitulo"><FaCalendarCheck aria-hidden /> Cumplimiento de entrega</span>
+                              {/* Fechas compartidas — UNA sola vez para los dos OT */}
+                              <div className="DC-opOTDatos">
+                                <span><b>Entrega:</b> {fmt(ot.fecha_entrega) || '—'}{ot.hora_llegada ? ` · ${ot.hora_llegada}` : ''}</span>
+                                {fechaRef && <span><b>{porCita ? 'Cita:' : 'Promesa:'}</b> {fmt(fechaRef)}</span>}
+                                {ot.franja_cita && <span><b>Franja:</b> {ot.franja_cita}</span>}
+                                {retrasoTxt && <span className="DC-opOTRetraso" title={`Llegó ${ot.hora_llegada} tras el cierre de la franja (${ot.franja_cita})`}>+{retrasoTxt} tras la franja</span>}
+                              </div>
+                              <div className="DC-opOTPar">
+                                <div
+                                  className={`DC-opOTCard DC-opOTCard--${variante(clase)}`}
+                                  title={`OT ajustado — ${detalle}\n(${title})`}
+                                >
+                                  <span className="DC-opOTCardLbl">OT ajustado</span>
+                                  <span className="DC-opOTCardVal">{corto(chip)}</span>
+                                  <span className="DC-opOTCardRef">{fechaRef ? (porCita ? 'juzgado por cita' : 'juzgado por promesa') : ''}</span>
+                                </div>
+                                {tieneAcido && (
+                                  <div
+                                    className={`DC-opOTCard DC-opOTCard--${variante(claseA)}`}
+                                    title={`OT ácido — ${detalleA}`}
+                                  >
+                                    <span className="DC-opOTCardLbl">OT ácido</span>
+                                    <span className="DC-opOTCardVal">{corto(chipA)}</span>
+                                    <span className="DC-opOTCardRef">{fechaTarifa ? `juzgado por tarifa ${fmt(fechaTarifa)}` : 'sin promesa de tarifa'}</span>
+                                  </div>
+                                )}
+                              </div>
                             </div>
                           );
                         })()}
@@ -3986,15 +4745,22 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
                 + En distribución / Tránsito / Pendiente / Con novedad / Sin
                 info. */}
             {(!modoExterno || pestanaPortal === 'gerenciales') && (cargandoGuias ? (
-              <SkeletonGrafico bajo />
+              <div className="DC-otDualGrid">
+                <SkeletonGrafico bajo />
+                <SkeletonGrafico bajo />
+              </div>
             ) : (
+              /* (2026-12-18) Los DOS gráficos de On Time lado a lado en
+                 pantallas grandes (≥1200px, DC-otDualGrid) y apilados abajo;
+                 la fecha que bucketea cada uno viaja en SU título. */
+              <div className="DC-otDualGrid">
               <div className="IG-graficoContainer">
                 {dataOT.length > 0 ? (
                   <>
                     <div className="IG-graficoHeader">
                       <div className="IG-graficoTituloWrap">
                         <h2 className="IG-graficoTitulo">
-                          🎯 On Time por período
+                          🎯 On Time por período · Fecha despacho
                           <span className="IG-graficoBadge">{diaOT && bucketDiaOT ? 'Día' : vistaOT === 'diaria' ? 'Diario' : 'Mensual'}</span>
                           <span className="IG-graficoBadge DC-badgeRango">{rangoFiltros}</span>
                         </h2>
@@ -4015,64 +4781,18 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
                         </div>
                       </div>
                     </div>
-                    {/* Leyenda interactiva (rediseño UX 2026-10-30): estados
-                        como chips compactos — tap para filtrar (multi). Chip
-                        activo = tinte de su color; inactivo = atenuado. En
-                        móvil colapsable con resumen; en desktop siempre
-                        visible. Instrucciones SEPARADAS: esta franja solo
-                        resume el filtro (izq.) y la acción de barra (der.);
-                        «por fecha de emisión» pasó al header (DC-otCtx). */}
-                    <div className="DC-otLeyenda">
-                      <button
-                        type="button"
-                        className="DC-otLeyendaToggle"
-                        onClick={() => setLeyendaOTAbierta(a => !a)}
-                        aria-expanded={leyendaOTAbierta}
-                        aria-controls="dc-ot-leyenda"
-                      >
-                        <span aria-hidden="true">▤</span> Estados
-                        <span className="DC-otLeyendaResumen">
-                          {segSelOT.size > 0 ? `${segActivosOT.length} de ${SEGMENTOS_OT.length} visibles` : `${SEGMENTOS_OT.length} en total`}
-                        </span>
-                        <span className="DC-otLeyendaFlecha" style={{ transform: leyendaOTAbierta ? 'rotate(180deg)' : 'none' }}>▾</span>
-                      </button>
-                      <div id="dc-ot-leyenda" className={`DC-otLeyendaChips ${leyendaOTAbierta ? '' : 'DC-otLeyendaOcultos'}`}>
-                        {SEGMENTOS_OT.map(s => {
-                          const activo = segSelOT.size === 0 || segSelOT.has(s.clave as string);
-                          const sel = segSelOT.size > 0 && activo;
-                          return (
-                            <button
-                              key={s.clave}
-                              type="button"
-                              className={`DC-otChip ${!activo ? 'DC-otChipOff' : ''}`}
-                              style={sel ? { borderColor: `${s.color}80`, background: `${s.color}14` } : undefined}
-                              onClick={() => alternarSegmentoOT(s.clave as string)}
-                              title={`${s.explica}
-${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para combinar)'}`}
-                            >
-                              <span className="DC-otChipPunto" style={{ background: s.color }} aria-hidden="true" />
-                              {s.etiqueta}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="DC-otLeyendaInfo">
-                        {segSelOT.size > 0 ? (
-                          <button type="button" className="DC-otLeyendaTodo" onClick={() => setSegSelOT(new Set())} title="Volver a ver todos los estados">
-                            ↺ Ver todos
-                          </button>
-                        ) : (
-                          <span>Toca un estado para filtrar</span>
-                        )}
-                        <span className="DC-otLeyendaBarra">
-                          {diaOT && bucketDiaOT
-                            ? 'Toca una barra para ver sus guías'
-                            : vistaOT === 'mensual'
-                              ? 'Toca una barra para ver sus días'
-                              : 'Toca un día para ver su detalle'}
-                        </span>
-                      </div>
-                    </div>
+                    {/* Leyenda interactiva COMPARTIDA con el gemelo: filtrar
+                        acá filtra el otro gráfico (y ciudad/destinatario). */}
+                    {renderLeyendaOT(
+                      'despacho',
+                      segSelOT.size > 0
+                        ? 'El filtro de estados aplica a ambos gráficos y ciudad/destinatario'
+                        : diaOT && bucketDiaOT
+                        ? 'Toca una barra para ver sus guías'
+                        : vistaOT === 'mensual'
+                          ? 'Toca una barra para ver sus días'
+                          : 'Toca un día para ver su detalle'
+                    )}
                     {/* key por vista/filtros aplicados (incluido el sub-grupo y
                         el zoom de día): al cambiar (vista, clic en barra, migas)
                         se re-monta y entra con la animación DC-swapOT
@@ -4194,6 +4914,10 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                               name={s.etiqueta}
                               stackId="ot"
                               fill={s.color}
+                              /* (2026-12-18) Clic en el SEGMENTO: abre directo el
+                                 detalle (vista diaria) — la barra del día aún
+                                 dispara clicBarraOT (zoom), es idempotente. */
+                              onClick={(d: any) => clicSegmentoOT(s.etiqueta, d)}
                               isAnimationActive={ANIM_BARRAS.isAnimationActive}
                               animationDuration={ANIM_BARRAS.animationDuration}
                               animationEasing={ANIM_BARRAS.animationEasing}
@@ -4224,7 +4948,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                         informe (chips de estado/OT/novedad) + export Excel de
                         SOLO esas filas. Clic en la barra activa o ✕ la cierra. */}
                     {diaOT && bucketDiaOT && detalleSegOT && (() => {
-                      const seg = SEGMENTOS_OT.find(s => s.clave === detalleSegOT)!;
+                      const seg = segmentosOTVista.find(s => s.clave === detalleSegOT)!;
                       return (
                         /* Modal del detalle del día: overlay + tarjeta centrada
                            (cierre con ✕, clic en el fondo o Escape). */
@@ -4272,8 +4996,11 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                                       <th>F. Emisión</th>
                                       <th>Estado</th>
                                       <th>F. Entrega</th>
+                                      <th title="Hora de llegada del vehículo (columna « Hora  Llegada » del informe TMS)">H. llegada</th>
                                       <th title="Fecha límite: la de CITA si es válida; si no, emisión + promesa del destino (días hábiles)">F. Promesa</th>
+                                      <th title="Franja horaria de la cita manual con la que SE JUZGÓ (gabela de 3h ya aplicada si inicio = fin); vacío si la cita no tiene franja">Franja cita</th>
                                       <th title="Días hábiles transcurridos (sin sáb/dom/festivos)">Días háb.</th>
+                                      <th title="Días ORIGINALES del destino con que se armó la fecha de promesa (informativo: cuando gana la cita, la promesa se sobreescribe pero este valor conserva los días base)">Días base de promesa</th>
                                       <th title="1 = entregada dentro de la fecha promesa; 0 = tarde; 🕒 = en curso (pendiente, no cuenta en el % OT); — = no evaluable">OT</th>
                                     </tr>
                                   </thead>
@@ -4304,6 +5031,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                                           )}
                                         </td>
                                         <td>{formatearFecha(f.fecha_entrega).replaceAll('-', '/')}</td>
+                                        <td className="DC-guiaCeldaNum">{f.hora_llegada ?? '—'}</td>
                                         <td>
                                           {f.fecha_promesa
                                             ? <span title={f.origen_promesa === 'CITA' ? 'Promesa: fecha de cita' : 'Promesa: emisión + días del destino (hábiles)'}>
@@ -4312,29 +5040,10 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                                               </span>
                                             : '—'}
                                         </td>
+                                        <td className="DC-guiaCeldaNum">{f.franja_cita ?? '—'}</td>
                                         <td className="DC-guiaCeldaNum">{f.dias_habiles ?? '—'}</td>
-                                        <td>
-                                          {(f.anulada || f.estado === 'ANULADA')
-                                            ? <span
-                                                className="DC-guiaChip DC-guiaChipJustificada"
-                                                title="Guía anulada — cuenta como novedad que cumple (segmento «Con novedad»)"
-                                              >⊘ Anul.</span>
-                                            : f.devolucion_total
-                                            ? <span
-                                                className="DC-guiaChip DC-guiaChipJustificada"
-                                                title="Devolución total: la carga volvió completa al remitente — cuenta como novedad que cumple (segmento «Con novedad»)"
-                                              >↩ Dev.Tot.</span>
-                                            : f.ot_pendiente
-                                            ? <span
-                                                className={`DC-guiaChip ${f.ot_pendiente_vencida ? 'DC-guiaChipOTPendVenc' : 'DC-guiaChipOTPend'}`}
-                                                title={f.ot_pendiente_vencida
-                                                  ? 'En curso: ya pasó su cita/promesa sin entrega — Pendiente vencida, no cuenta en el % OT'
-                                                  : 'En curso sin fecha de entrega — Pendiente, no cuenta en el % OT'}
-                                              >🕒 {f.ot_pendiente_vencida ? 'Venc.' : 'Pend.'}</span>
-                                            : f.ot === null
-                                            ? '—'
-                                            : <span className={`DC-guiaChip ${f.ot === 1 ? 'DC-guiaChipOTSi' : 'DC-guiaChipOTNo'}`}>{f.ot === 1 ? '✓ 1' : '✗ 0'}</span>}
-                                        </td>
+                                        <td className="DC-guiaCeldaNum">{f.dias_promesa ?? '—'}</td>
+                                        <td>{chipOTFila(f)}</td>
                                       </tr>
                                     ))}
                                   </tbody>
@@ -4353,6 +5062,102 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                   </div>
                 )}
               </div>
+
+              {/* (2026-12-18) 🎯 On Time por período — GEMELO por FECHA DE PROMESA:
+                  mismas barras apiladas y segmentos, pero cada guía se ubica en
+                  la fecha CONTRA LA QUE SE JUZGÓ (cita si la hay, si no la
+                  promesa de tarifa/fallback). Comparte el filtro de leyenda del
+                  gráfico de la izquierda; sin drill-down ni Excel (el
+                  detalle/zoom del otro está anclado a fecha de despacho).
+                  Guías sin promesa evaluable no tienen fecha → no aparecen. */}
+              <div className="IG-graficoContainer">
+                {dataOTPromesa.length > 0 ? (
+                  <>
+                    <div className="IG-graficoHeader">
+                      <div className="IG-graficoTituloWrap">
+                        <h2 className="IG-graficoTitulo">
+                          🎯 On Time por período · Fecha promesa
+                          <span className="IG-graficoBadge">{vistaOTPromesa === 'diaria' ? 'Diario' : 'Mensual'}</span>
+                          <span className="IG-graficoBadge DC-badgeRango">{rangoFiltros}</span>
+                        </h2>
+                      </div>
+                      <div className="IG-graficoAcciones">
+                        <div className="IG-toggleGrupo" role="group" aria-label="Vista On Time por fecha de promesa">
+                          <button className={`IG-toggleBtn ${vistaOTPromesa === 'mensual' ? 'IG-toggleBtnActivo' : ''}`} onClick={() => setVistaOTPromesa('mensual')}>Mensual</button>
+                          <button className={`IG-toggleBtn ${vistaOTPromesa === 'diaria' ? 'IG-toggleBtnActivo' : ''}`} onClick={() => setVistaOTPromesa('diaria')}>Diario</button>
+                        </div>
+                      </div>
+                    </div>
+                    {/* (2026-12-18) Misma leyenda que el de despacho: mutan el
+                        mismo segSelOT → filtrar en uno filtra el otro. */}
+                    {renderLeyendaOT(
+                      'promesa',
+                      segSelOT.size > 0
+                        ? 'El filtro de estados aplica a ambos gráficos y ciudad/destinatario'
+                        : 'Cada guía se ubica en la fecha contra la que se juzgó (cita o promesa)'
+                    )}
+                    <div className="DC-scrollOT">
+                      <div style={{ width: '100%', minWidth: anchoMinOT(dataOTPromesa.length), height: 320 }}>
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart
+                            data={dataOTPromesaVis}
+                            margin={{ top: vistaOTPromesa === 'diaria' ? 34 : 24, right: 20, left: 20, bottom: 10 }}
+                          >
+                          <CartesianGrid strokeDasharray="3 3" />
+                          <XAxis
+                            dataKey="periodo"
+                            tickFormatter={(v: string) => {
+                              try {
+                                return vistaOTPromesa === 'diaria'
+                                  ? format(parseISO(v), 'd MMM', { locale: es })
+                                  : format(parseISO(v + '-01'), 'MMM yy', { locale: es });
+                              } catch { return v; }
+                            }}
+                            tick={{ fontSize: 11 }}
+                            angle={vistaOTPromesa === 'diaria' ? -90 : 0}
+                            textAnchor={vistaOTPromesa === 'diaria' ? 'end' : 'middle'}
+                            height={vistaOTPromesa === 'diaria' ? 60 : 30}
+                          />
+                          <YAxis tickFormatter={(v: number) => formatearEntero(v)} width={60} allowDecimals={false} />
+                          {!esMovil && <Tooltip content={tooltipOTPromesa} cursor={{ fill: 'rgba(15, 25, 40, 0.06)' }} />}
+                          {segActivosOT.map((s, i) => (
+                            <Bar
+                              key={s.clave}
+                              dataKey={s.clave as string}
+                              name={s.etiqueta}
+                              stackId="otPromesa"
+                              fill={s.color}
+                              isAnimationActive={ANIM_BARRAS.isAnimationActive}
+                              animationDuration={ANIM_BARRAS.animationDuration}
+                              animationEasing={ANIM_BARRAS.animationEasing}
+                            >
+                              {i === segActivosOT.length - 1 && (
+                                vistaOTPromesa === 'diaria' ? (
+                                  <LabelList dataKey="totalSel" content={etiquetaTotalDiarioOT} />
+                                ) : (
+                                  <LabelList
+                                    dataKey="totalSel"
+                                    position="top"
+                                    offset={10}
+                                    formatter={(v: number) => (v > 0 ? `${v}` : '')}
+                                    style={{ fill: '#0f1928', fontSize: 10, fontWeight: 700 }}
+                                  />
+                                )
+                              )}
+                            </Bar>
+                          ))}
+                        </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="IG-sinDatos">
+                    <p>No hay guías con fecha de promesa evaluable en el período seleccionado</p>
+                  </div>
+                )}
+              </div>
+              </div>
             ))}
 
             {/* (2026-10-30) OT desagregado por campo del TMS — barras
@@ -4368,10 +5173,208 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
               </div>
             ) : (
               <div className="DC-portalGrid">
-                {graficoOTCampo('🗺 On Time por ciudad de destino', otPorCiudad, 'ciudad')}
-                {graficoOTCampo('🏥 On Time por destinatario', otPorDestinatario, 'dest')}
+                {graficoOTCampo('🗺 On Time por ciudad de destino', filtrarOTCampo(otAcido ? otPorCiudadAcida : otPorCiudad), 'ciudad')}
+                {graficoOTCampo('🏥 On Time por destinatario', filtrarOTCampo(otAcido ? otPorDestinatarioAcida : otPorDestinatario), 'dest')}
               </div>
             ))}
+
+            {/* (2026-12-18) Modal «entregas del destinatario» — clic en una
+                barra de «On Time por destinatario» abre DIRECTO la TABLA de
+                entregas (pedido del área: sin paso intermedio); el desglose
+                «Por cliente» queda como vista opcional del mismo modal.
+                Mismo overlay/estructura del modal del detalle del día. */}
+            {destModal && (
+              <div className="DC-modalFondo" onClick={cerrarDestModal}>
+                <div
+                  className="DC-modalCard DC-detalleDia"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={`Entregas del destinatario: ${destModal}`}
+                  onClick={e => e.stopPropagation()}
+                >
+                  <div className="DC-detalleDiaHeader">
+                    <h3 className="DC-detalleDiaTitulo">
+                      <span className="IG-tooltipEtapa" style={{ background: '#2a78d6' }} />
+                      📋 Entregas de {destModal}{destModalCliente ? ` · ${destModalCliente}` : ''}
+                      <span className="DC-detalleDiaN">
+                        {cargandoDestModal
+                          ? 'cargando…'
+                          : destModalVista === 'tabla'
+                            ? `${formatearEntero(filasTablaDestModal.length)} guías`
+                            : `${clientesDestModal.length} cliente${clientesDestModal.length === 1 ? '' : 's'}`}
+                      </span>
+                      <span className="IG-graficoBadge DC-badgeRango">{rangoFiltros}</span>
+                    </h3>
+                    <div className="DC-detalleDiaAcciones">
+                      <div className="DC-segmentoOT" role="group" aria-label="Vista del destinatario">
+                        <button
+                          type="button"
+                          className={`DC-segmentoOTBtn ${destModalVista === 'tabla' ? 'DC-segmentoOTBtnActivo' : ''}`}
+                          onClick={() => setDestModalVista('tabla')}
+                          title="Ver la tabla de entregas del destinatario"
+                        >Entregas</button>
+                        <button
+                          type="button"
+                          className={`DC-segmentoOTBtn ${destModalVista === 'clientes' ? 'DC-segmentoOTBtnActivo' : ''}`}
+                          onClick={() => setDestModalVista('clientes')}
+                          title="Ver el desglose del OT por cliente (Kabi / FK Servicio Técnico)"
+                        >Por cliente</button>
+                      </div>
+                      {destModalCliente && destModalVista === 'tabla' && (
+                        <button
+                          className="DC-botonExcelOT"
+                          onClick={() => setDestModalCliente(null)}
+                          title="Volver a ver las entregas de todos los clientes"
+                        >
+                          ← Todos
+                        </button>
+                      )}
+                      <button
+                        className="DC-botonExcelOT"
+                        onClick={exportarDestModal}
+                        disabled={destModalVista === 'tabla' ? !filasTablaDestModal.length : !clientesDestModal.length}
+                        title="Descargar en Excel lo visible (las entregas o el resumen por cliente)"
+                      >
+                        <span className="DC-iconoExcel" aria-hidden="true">X</span> Excel
+                      </button>
+                      <button className="DC-detalleDiaCerrar" onClick={cerrarDestModal} title="Cerrar">✕</button>
+                    </div>
+                  </div>
+                  {cargandoDestModal ? (
+                    <CamionCargando texto="Cargando las entregas del destinatario…" />
+                  ) : destModalVista === 'tabla' ? (
+                    filasTablaDestModal.length === 0 ? (
+                      <div className="IG-sinDatos"><p>No hay guías de este destinatario en el filtro</p></div>
+                    ) : (
+                      <div className="DC-detalleDiaTabla">
+                        <table className="IG-tabla">
+                          <thead>
+                            <tr>
+                              <th>Guía</th>
+                              <th>Destino</th>
+                              <th>F. Emisión</th>
+                              <th>Estado</th>
+                              <th>F. Entrega</th>
+                              <th title="Hora de llegada del vehículo (columna « Hora  Llegada » del informe TMS)">H. llegada</th>
+                              <th title="Fecha límite: la de CITA si es válida; si no, emisión + promesa del destino (días hábiles)">F. Promesa</th>
+                              <th title="Franja horaria de la cita manual con la que SE JUZGÓ (gabela de 3h ya aplicada si inicio = fin)">Franja cita</th>
+                              <th title="Días hábiles transcurridos (sin sáb/dom/festivos)">Días háb.</th>
+                              <th title="Días ORIGINALES del destino con que se armó la fecha de promesa">Días base de promesa</th>
+                              <th title="1 = entregada dentro de la fecha promesa; 0 = tarde; 🕒 = en curso; — = no evaluable">OT</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filasTablaDestModal.map(f => (
+                              <tr key={f.guia}>
+                                <td className="DC-guiaCeldaNum">{celdaGuiaTraza(f.guia)}</td>
+                                <td className="DC-guiaCeldaDest">{f.ciudad_destino || '—'}</td>
+                                <td>{formatearFecha(f.fecha_emision).replaceAll('-', '/')}</td>
+                                <td>
+                                  {f.novedad ? (
+                                    <span
+                                      className="DC-guiaChip DC-guiaChipJustificada"
+                                      title={`Novedad reportada — causal: ${f.novedad.causal}. ${f.novedad.justificacion}`}
+                                    >
+                                      💬 {f.novedad.causal}
+                                    </span>
+                                  ) : f.estado ? (
+                                    <span className={`DC-guiaChip ${claseChipEstado(f.estado)}`}>{f.estado}</span>
+                                  ) : (
+                                    <span title={`Estado original del TMS: ${f.estado_crudo || '(vacío)'}`}>—</span>
+                                  )}
+                                </td>
+                                <td>{formatearFecha(f.fecha_entrega).replaceAll('-', '/')}</td>
+                                <td className="DC-guiaCeldaNum">{f.hora_llegada ?? '—'}</td>
+                                <td>
+                                  {f.fecha_promesa
+                                    ? <span title={f.origen_promesa === 'CITA' ? 'Promesa: fecha de cita' : 'Promesa: emisión + días del destino (hábiles)'}>
+                                        {formatearFecha(f.fecha_promesa).replaceAll('-', '/')}
+                                        {f.origen_promesa === 'CITA' && <span className="DC-guiaOrigPromesa DC-guiaOrigPromesaCita"> cita</span>}
+                                      </span>
+                                    : '—'}
+                                </td>
+                                <td className="DC-guiaCeldaNum">{f.franja_cita ?? '—'}</td>
+                                <td className="DC-guiaCeldaNum">{f.dias_habiles ?? '—'}</td>
+                                <td className="DC-guiaCeldaNum">{f.dias_promesa ?? '—'}</td>
+                                <td>{chipOTFila(f)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )
+                  ) : clientesDestModal.length === 0 ? (
+                    <div className="IG-sinDatos"><p>No hay guías del destinatario en el filtro</p></div>
+                  ) : (
+                    <div className="DC-destModalGrafico">
+                      <p className="IG-graficoSub">Clic en un cliente para ver sus entregas — % OT del filtro vigente</p>
+                      {/* (2026-12-18) El clic en el cliente pasa DIRECTO a la
+                          tabla filtrada por ese cliente. */}
+                      <div style={{ width: '100%', height: Math.max(180, clientesDestModal.length * 56 + 40) }}>
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={clientesDestModal} layout="vertical" margin={{ top: 8, right: 56, left: 8, bottom: 8 }}>
+                            <CartesianGrid strokeDasharray="3 3" />
+                            <XAxis type="number" domain={[0, 100]} tickFormatter={(v: number) => `${v}%`} tick={{ fontSize: 11 }} allowDecimals={false} />
+                            <YAxis
+                              type="category"
+                              dataKey="cliente"
+                              width={150}
+                              tick={{ fontSize: 11 }}
+                              tickFormatter={(v: string) => (v.length > 22 ? `${v.slice(0, 21)}…` : v)}
+                            />
+                            <Tooltip
+                              content={(props: any) => {
+                                if (!props.active || !props.payload?.length) return null;
+                                const d = props.payload[0].payload as ClienteDest;
+                                return (
+                                  <div className="IG-tooltipSerie">
+                                    <p className="IG-tooltipSerieFecha">{d.cliente}</p>
+                                    <p>Cumplieron: <b>{formatearEntero(d.cumplieron)}</b></p>
+                                    <p>Con novedad: <b>{formatearEntero(d.conNovedad)}</b></p>
+                                    {d.devolucionTotal > 0 && <p>Devolución total: <b>{formatearEntero(d.devolucionTotal)}</b></p>}
+                                    <p>No cumplieron: <b>{formatearEntero(d.noCumplieron)}</b></p>
+                                    {d.noCumplieronCita > 0 && <p>No cumplieron cita: <b>{formatearEntero(d.noCumplieronCita)}</b></p>}
+                                    <p className="IG-tooltipSerieSub">
+                                      {d.pct}% OT · {formatearEntero(d.evaluables)} evaluables · {formatearEntero(d.total)} guías
+                                    </p>
+                                  </div>
+                                );
+                              }}
+                              cursor={{ fill: 'rgba(15, 25, 40, 0.06)' }}
+                            />
+                            <Bar
+                              dataKey="pct"
+                              name="% OT"
+                              radius={[0, 4, 4, 0]}
+                              cursor="pointer"
+                              className="DC-otCampoBarraClic"
+                              onClick={(d: any) => {
+                                const cliente = d?.payload?.cliente;
+                                if (cliente) {
+                                  setDestModalCliente(String(cliente));
+                                  setDestModalVista('tabla');
+                                }
+                              }}
+                            >
+                              {clientesDestModal.map(g => (
+                                <Cell key={g.cliente} fill={colorOT(g.pct)} />
+                              ))}
+                              <LabelList
+                                dataKey="pct"
+                                position="right"
+                                offset={12}
+                                formatter={(v: number) => `${v}%`}
+                                style={{ fill: '#0f1928', fontSize: 11, fontWeight: 700 }}
+                              />
+                            </Bar>
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* 🚛 Uso de vehículos solicitados — drill-down: promedio % de uso
                 por tipo solicitado → evolución por período → destino → tabla
@@ -4700,7 +5703,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                     </div>
                     <div
                       className="DC-guiaTile DC-guiaTileOT"
-                      title={`On Time: ${resumenGuias.ot_cumplen + resumenGuias.ot_justificadas}/${resumenGuias.ot_cumplen + resumenGuias.ot_no_cumplen + resumenGuias.ot_justificadas} guías cumplidas (dentro de la cita/promesa, con las de novedad contando como cumplidas)`}
+                      title={`On Time: ${resumenGuias.ot_cumplen + resumenGuias.ot_justificadas}/${resumenGuias.ot_cumplen + resumenGuias.ot_no_cumplen + resumenGuias.ot_justificadas} guías cumplidas (dentro de la cita/promesa por DÍA, con las de novedad contando como cumplidas)`}
                     >
                       <span className="DC-guiaTileValor">
                         {resumenGuias.ot_pct != null ? `${resumenGuias.ot_pct}%` : '—'}
@@ -4797,28 +5800,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                                     : '—'}
                                 </td>
                                 <td className="DC-guiaCeldaNum">{f.dias_habiles ?? '—'}</td>
-                                <td>
-                                  {(f.anulada || f.estado === 'ANULADA')
-                                    ? <span
-                                        className="DC-guiaChip DC-guiaChipJustificada"
-                                        title="Guía anulada — cuenta como novedad que cumple (segmento «Con novedad»)"
-                                      >⊘ Anul.</span>
-                                    : f.devolucion_total
-                                    ? <span
-                                        className="DC-guiaChip DC-guiaChipJustificada"
-                                        title="Devolución total: la carga volvió completa al remitente — cuenta como novedad que cumple (segmento «Con novedad»)"
-                                      >↩ Dev.Tot.</span>
-                                    : f.ot_pendiente
-                                    ? <span
-                                        className={`DC-guiaChip ${f.ot_pendiente_vencida ? 'DC-guiaChipOTPendVenc' : 'DC-guiaChipOTPend'}`}
-                                        title={f.ot_pendiente_vencida
-                                          ? 'En curso: ya pasó su cita/promesa sin entrega — Pendiente vencida, no cuenta en el % OT'
-                                          : 'En curso sin fecha de entrega — Pendiente, no cuenta en el % OT'}
-                                      >🕒 {f.ot_pendiente_vencida ? 'Venc.' : 'Pend.'}</span>
-                                    : f.ot === null
-                                    ? '—'
-                                    : <span className={`DC-guiaChip ${f.ot === 1 ? 'DC-guiaChipOTSi' : 'DC-guiaChipOTNo'}`}>{f.ot === 1 ? '✓ 1' : '✗ 0'}</span>}
-                                </td>
+                                <td>{chipOTFila(f)}</td>
                                 <td>{formatearFecha(f.fecha_digitalizacion)}</td>
                                 <td>{formatearFecha(f.fecha_cita_usada || f.fecha_cita)}</td>
                               </tr>
