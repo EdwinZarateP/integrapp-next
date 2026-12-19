@@ -277,6 +277,8 @@ const ocultarMonitorSinCoincidencia = (vh: unknown, perfil?: string, esVisualiza
 // (2026-10-30) OT agregado por un campo PG (ciudad_destino / destinatario)
 // para las barras horizontales del portal de clientes — mismos conteos del
 // % OT («con novedad» cuentan como cumplidas).
+// (2026-12-19) + conteos NO evaluables (pendientes/pendientes_vencidas/
+// no_aplica) y `pct: null` para grupos sin entregas juzgadas (solo en curso).
 type OTPorCampo = {
   clave: string;
   cumplieron: number;
@@ -284,9 +286,12 @@ type OTPorCampo = {
   no_cumplieron_cita?: number; // solo con OT ácido
   con_novedad: number;
   devolucion_total?: number;
+  pendientes?: number; // en curso aún dentro de la cita/promesa
+  pendientes_vencidas?: number; // en curso con cita/promesa vencida
+  no_aplica?: number; // sin promesa evaluable
   evaluables: number;
   total: number;
-  pct: number;
+  pct: number | null;
 };
 
 type InformeGuiasResponse = {
@@ -1742,6 +1747,11 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
   // Variante TEXTO de colorOT: el amarillo #F2D200 sobre fondo blanco no se
   // lee — para cifras/etiquetas fuera de la barra se usa el ocre del badge.
   const colorOTTexto = (pct: number) => (pct >= 90 ? '#065F46' : pct >= 75 ? '#854D0E' : '#B91C1C');
+  // (2026-12-19) Variantes NULL-SAFE para OTPorCampo: los grupos SOLO-pendientes
+  // (sin entregas juzgadas) viajan con pct null — gris neutro, sin semáforo.
+  const colorOTCampo = (pct: number | null) => (pct == null ? '#9CA3AF' : colorOT(pct));
+  const colorOTCampoTexto = (pct: number | null) => (pct == null ? '#6B7280' : colorOTTexto(pct));
+  const pctCampoTxt = (pct: number | null) => (pct == null ? '—' : `${pct.toFixed(1).replace('.', ',')}%`);
   // (2026-10-30) Escala alineada a la META (96): la usan el tacómetro On Time
   // y las barras del «On Time vs meta». Distinta de colorOT (ciudad/destinatario).
   const colorMetaOT = (pct: number) => (pct >= 96 ? '#16A34A' : pct >= 90 ? '#F2D200' : '#DC2626');
@@ -2047,8 +2057,13 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
         {(d.devolucion_total || 0) > 0 && <p>Devolución total: <b>{formatearEntero(d.devolucion_total!)}</b></p>}
         <p>No cumplieron: <b>{formatearEntero(d.no_cumplieron)}</b></p>
         {(d.no_cumplieron_cita || 0) > 0 && <p>No cumplieron cita: <b>{formatearEntero(d.no_cumplieron_cita!)}</b></p>}
+        {(d.pendientes || 0) > 0 && <p>Pendientes: <b>{formatearEntero(d.pendientes!)}</b></p>}
+        {(d.pendientes_vencidas || 0) > 0 && <p>Pendientes vencidas: <b>{formatearEntero(d.pendientes_vencidas!)}</b></p>}
+        {(d.no_aplica || 0) > 0 && <p>No aplica: <b>{formatearEntero(d.no_aplica!)}</b></p>}
         <p className="IG-tooltipSerieSub">
-          {d.pct}% OT · {formatearEntero(d.cumplieron + d.con_novedad)} de {formatearEntero(d.evaluables)} evaluables · {formatearEntero(d.total)} guías
+          {d.pct != null
+            ? `${pctCampoTxt(d.pct)} OT · ${formatearEntero(d.cumplieron + d.con_novedad)} de ${formatearEntero(d.evaluables)} evaluables`
+            : 'Sin entregas evaluables todavía'}{' · '}{formatearEntero(d.total)} guías
         </p>
       </div>
     );
@@ -2058,35 +2073,86 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
   // (ciudad/destinatario): los conteos por grupo se recalculan SOLO con los
   // segmentos evaluables seleccionados (mismo criterio del % OT del tooltip).
   // Los grupos sin evaluables en la selección desaparecen; se re-ordenan por
-  // el % recalculado (el orden del backend era del % completo). Si la selección
-  // no toca evaluables (solo Pendientes/No aplica), no hay qué recalcular: los
-  // gráficos quedan como están (los grupos no traen esos conteos).
+  // el % recalculado (el orden del backend era del % completo).
+  // (2026-12-19) Selección SOLO no-evaluable (Pendientes / Pendientes vencidas
+  // / No aplica): los grupos AHORA viajan con esos conteos (backend) — quedan
+  // los destinatarios que tienen al menos una guía del segmento elegido,
+  // ordenados por ese conteo (el más cargado primero). La barra sigue
+  // mostrando el % OT real del grupo sobre sus entregas ya juzgadas (null →
+  // «—»: solo guías en curso). Con backend viejo (sin conteos) el gráfico
+  // queda como estaba.
   const filtrarOTCampo = (data: OTPorCampo[]): OTPorCampo[] => {
+    if (segSelOT.size === 0) return data;
     const tocaEvaluables = ['cumplieron', 'noCumplieron', 'noCumplieronCita', 'conNovedad', 'devolucionTotal']
       .some(k => segSelOT.has(k));
-    if (segSelOT.size === 0 || !tocaEvaluables) return data;
-    return data
-      .map(g => {
-        const c = segSelOT.has('cumplieron') ? g.cumplieron : 0;
-        const n = segSelOT.has('noCumplieron') ? g.no_cumplieron : 0;
-        const ncc = segSelOT.has('noCumplieronCita') ? (g.no_cumplieron_cita || 0) : 0;
-        const j = segSelOT.has('conNovedad') ? g.con_novedad : 0;
-        const dt = segSelOT.has('devolucionTotal') ? (g.devolucion_total || 0) : 0;
-        const evaluables = c + n + ncc + j + dt;
-        return {
-          ...g,
-          cumplieron: c,
-          no_cumplieron: n,
-          no_cumplieron_cita: ncc,
-          con_novedad: j,
-          devolucion_total: dt,
-          evaluables,
-          total: evaluables,
-          pct: evaluables > 0 ? Math.round(((c + j + dt) / evaluables) * 1000) / 10 : 0,
-        };
-      })
-      .filter(g => g.evaluables > 0)
-      .sort((a, b) => b.pct - a.pct || b.evaluables - a.evaluables);
+    if (tocaEvaluables) {
+      return data
+        .map(g => {
+          const c = segSelOT.has('cumplieron') ? g.cumplieron : 0;
+          const n = segSelOT.has('noCumplieron') ? g.no_cumplieron : 0;
+          const ncc = segSelOT.has('noCumplieronCita') ? (g.no_cumplieron_cita || 0) : 0;
+          const j = segSelOT.has('conNovedad') ? g.con_novedad : 0;
+          const dt = segSelOT.has('devolucionTotal') ? (g.devolucion_total || 0) : 0;
+          const evaluables = c + n + ncc + j + dt;
+          return {
+            ...g,
+            cumplieron: c,
+            no_cumplieron: n,
+            no_cumplieron_cita: ncc,
+            con_novedad: j,
+            devolucion_total: dt,
+            evaluables,
+            total: evaluables,
+            pct: evaluables > 0 ? Math.round(((c + j + dt) / evaluables) * 1000) / 10 : 0,
+          };
+        })
+        .filter(g => g.evaluables > 0)
+        .sort((a, b) => b.pct - a.pct || b.evaluables - a.evaluables);
+    }
+    const conteoSel = (g: OTPorCampo) =>
+      (segSelOT.has('pendientes') ? g.pendientes || 0 : 0)
+      + (segSelOT.has('pendientesVencidas') ? g.pendientes_vencidas || 0 : 0)
+      + (segSelOT.has('noAplica') ? g.no_aplica || 0 : 0);
+    // Backend viejo: sin las claves de conteo no hay qué filtrar (queda como
+    // estaba); con backend nuevo un período sin pendientes SÍ muestra el
+    // aviso de vacío.
+    const clavesNuevas = data.some(g => g.pendientes !== undefined || g.pendientes_vencidas !== undefined || g.no_aplica !== undefined);
+    if (!clavesNuevas) return data;
+    return data.filter(g => conteoSel(g) > 0).sort((a, b) => conteoSel(b) - conteoSel(a));
+  };
+
+  // (2026-12-19) Etiqueta del destinatario CLICABLE en el eje Y del «On Time
+  // por destinatario»: con % 0 la barra no tiene ancho y con «—» (solo guías
+  // en curso) no existe — el nombre es la única superficie estable para abrir
+  // el modal de entregas. Mismo patrón (y MISMAS trampas de recharts) que
+  // `tickSegmentoDia` del zoom de día: el texto va en payload.value, y es el
+  // CENTRO de la fila; width/height llegan fusionados con los del EJE → el
+  // alto de fila se deriva de height ÷ visibleTicksCount, acotado.
+  const tickDestCampo = (props: any) => {
+    const { x, y, width, height, visibleTicksCount, payload } = props;
+    const clave = String(payload?.value ?? '');
+    const etiqueta = clave.length > 26 ? `${clave.slice(0, 25)}…` : clave;
+    const w = Math.min(Number(width) || 186, 186);
+    const fila = (Number(height) || 24) / Math.max(1, Number(visibleTicksCount) || 1);
+    const h = Math.min(28, Math.max(16, fila));
+    return (
+      <g
+        className="DC-tickSegmento"
+        onClick={() => abrirDestModal(clave)}
+        role="button"
+        tabIndex={0}
+        aria-label={`Ver las entregas de ${etiqueta}`}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') abrirDestModal(clave); }}
+      >
+        <title>Ver las entregas de {etiqueta}</title>
+        {/* hit area de toda la celda de la etiqueta (rect transparente ATRÁS,
+            centrado en y — y es el CENTRO, no el tope) */}
+        <rect x={Number(x) - w - 4} y={Number(y) - h / 2} width={w + 8} height={h} fill="transparent" />
+        <text x={Number(x)} y={Number(y)} textAnchor="end" dominantBaseline="central">
+          {etiqueta}
+        </text>
+      </g>
+    );
   };
 
   // Gráfico de barras horizontales del OT por campo (una por grupo, % como
@@ -2110,7 +2176,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
           >
             De mayor a menor cumplimiento <span aria-hidden="true">ⓘ</span>
             {esMovil ? ' · toca una fila para su detalle' : ''}
-            {idCampo === 'dest' ? (esMovil ? ' · «Entregas» abre el detalle' : ' · clic en una barra para ver sus entregas') : ''}
+            {idCampo === 'dest' ? (esMovil ? ' · «Entregas» abre el detalle' : ' · clic en una barra o en el nombre para ver sus entregas') : ''}
           </p>
           {/* Scroll INTERNO con altura acotada: las dos tarjetas quedan
               iguales y la página no crece con la lista completa. */}
@@ -2130,18 +2196,21 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                   >
                     <span className="DC-otCampoFilaTop">
                       <span className="DC-otCampoNombre" title={d.clave}>{d.clave}</span>
-                      <span className="DC-otCampoPct" style={{ color: colorOTTexto(d.pct) }}>
-                        {d.pct.toFixed(1).replace('.', ',')}%
+                      <span className="DC-otCampoPct" style={{ color: colorOTCampoTexto(d.pct) }}>
+                        {pctCampoTxt(d.pct)}
                       </span>
                     </span>
                     {/* Pista 0-100 completa + barra proporcional (misma escala
                         que el eje del gráfico de escritorio). */}
                     <span className="DC-otCampoPista">
-                      <span className="DC-otCampoBarra" style={{ width: `${Math.max(d.pct, 1)}%`, background: colorOT(d.pct) }} />
+                      <span className="DC-otCampoBarra" style={{ width: `${Math.max(d.pct ?? 0, 1)}%`, background: colorOTCampo(d.pct) }} />
                     </span>
                     {abierta && (
                       <span className="DC-otCampoDetalle">
-                        Cumplieron {formatearEntero(d.cumplieron)} · Con novedad {formatearEntero(d.con_novedad)} · No cumplieron {formatearEntero(d.no_cumplieron)} · {formatearEntero(d.total)} guías ({formatearEntero(d.evaluables)} evaluables)
+                        Cumplieron {formatearEntero(d.cumplieron)} · Con novedad {formatearEntero(d.con_novedad)} · No cumplieron {formatearEntero(d.no_cumplieron)}
+                        {(d.pendientes || 0) > 0 && ` · Pendientes ${formatearEntero(d.pendientes!)}`}
+                        {(d.pendientes_vencidas || 0) > 0 && ` · Vencidas ${formatearEntero(d.pendientes_vencidas!)}`}
+                        {d.pct != null ? ` · ${formatearEntero(d.total)} guías (${formatearEntero(d.evaluables)} evaluables)` : ` · ${formatearEntero(d.total)} guías en curso`}
                         {idCampo === 'dest' && (
                           <span
                             role="button"
@@ -2177,8 +2246,11 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                   type="category"
                   dataKey="clave"
                   width={190}
-                  tick={{ fontSize: 11 }}
-                  tickFormatter={(v: string) => (v.length > 26 ? `${v.slice(0, 25)}…` : v)}
+                  /* (2026-12-19) En destinatario la etiqueta es CLICABLE (abre
+                      el modal de entregas): con % 0 o «—» no hay barra donde
+                      tocar. Ciudad conserva el tick plano. */
+                  tick={idCampo === 'dest' ? tickDestCampo : { fontSize: 11 }}
+                  tickFormatter={idCampo === 'dest' ? undefined : (v: string) => (v.length > 26 ? `${v.slice(0, 25)}…` : v)}
                 />
                 <Tooltip content={tooltipOTCampo} cursor={{ fill: 'rgba(15, 25, 40, 0.06)' }} />
                 <Bar
@@ -2198,13 +2270,13 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                   animationEasing={ANIM_BARRAS.animationEasing}
                 >
                   {data.map(d => (
-                    <Cell key={`${idCampo}-${d.clave}`} fill={colorOT(d.pct)} />
+                    <Cell key={`${idCampo}-${d.clave}`} fill={colorOTCampo(d.pct)} />
                   ))}
                   <LabelList
                     dataKey="pct"
                     position="right"
                     offset={12}
-                    formatter={(v: number) => `${v}%`}
+                    formatter={(v: number | null) => (v == null ? '—' : `${v}%`)}
                     style={{ fill: '#0f1928', fontSize: 11, fontWeight: 700 }}
                   />
                 </Bar>
