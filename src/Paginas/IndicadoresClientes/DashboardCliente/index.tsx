@@ -1390,14 +1390,15 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
 
   // ── (2026-12-18) Segundo gráfico: MISMO On Time por período pero bucketeado
   // por FECHA DE PROMESA (la fecha contra la que se juzgó cada guía — cita si
-  // la hay, si no la promesa de tarifa/fallback). Vista propia Mensual/Diario
-  // y el MISMO filtro de leyenda; sin drill-down (el zoom/detalle del otro
-  // gráfico está anclado a fecha de emisión). Guías sin promesa evaluable no
+  // la hay, si no la promesa de tarifa/fallback). (2026-12-19) La vista
+  // Mensual/Diario es UNA y COMPARTIDA con el de despacho (`vistaOT`): clic
+  // en una barra mensual (o el toggle) de CUALQUIER de los dos pasa AMBOS a
+  // Diario — antes el gemelo tenía vista propia y se quedaba en Mensual.
+  // Mismo filtro de leyenda y mismos clics. Guías sin promesa evaluable no
   // tienen fecha → no aparecen en esta serie (en la de despacho sí).
-  const [vistaOTPromesa, setVistaOTPromesa] = useState<'mensual' | 'diaria'>('mensual');
   const dataOTPromesa = useMemo(
-    () => (vistaOTPromesa === 'mensual' ? serieOTMensualPromesa : serieOTDiariaPromesa),
-    [vistaOTPromesa, serieOTDiariaPromesa, serieOTMensualPromesa]
+    () => (vistaOT === 'mensual' ? serieOTMensualPromesa : serieOTDiariaPromesa),
+    [vistaOT, serieOTDiariaPromesa, serieOTMensualPromesa]
   );
 
   // Bucket del día en zoom (si el filtro cambió y el día ya no existe, cae a
@@ -1567,23 +1568,22 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
   };
   const clicBarraOTPromesa = (estado: any) => {
     const periodo = String(estado?.activeLabel ?? '');
-    if (vistaOTPromesa === 'mensual' && /^\d{4}-\d{2}$/.test(periodo)) {
+    // (2026-12-19) Misma VISTA compartida: el mes aplica en un gráfico pasa
+    // AMBOS a Diario.
+    if (vistaOT === 'mensual' && /^\d{4}-\d{2}$/.test(periodo)) {
       aplicarMesOT(periodo);
-      setVistaOTPromesa('diaria');
-    } else if (vistaOTPromesa === 'diaria' && /^\d{4}-\d{2}-\d{2}$/.test(periodo)) {
+      setVistaOT('diaria');
+    } else if (vistaOT === 'diaria' && /^\d{4}-\d{2}-\d{2}$/.test(periodo)) {
       setDiaCampoOT('promesa');
       setDiaOT(periodo);
     }
   };
+  // (2026-12-19) Vista UNICA compartida por los dos gráficos: el toggle de
+  // cualquiera cambia ambos; cambiar de vista baja el zoom de día venga de
+  // donde venga (se está dejando el contexto del día).
   const alternarVistaOT = (v: 'mensual' | 'diaria') => {
     setVistaOT(v);
-    // Solo baja el día si el zoom vino de ESTE gráfico (el gemelo conserva
-    // el suyo: la población filtrada no cambia).
-    if (diaCampoOT === 'emision') setDiaOT(null);
-  };
-  const alternarVistaOTPromesa = (v: 'mensual' | 'diaria') => {
-    setVistaOTPromesa(v);
-    if (diaCampoOT === 'promesa') setDiaOT(null);
+    setDiaOT(null);
   };
   // (2026-12-18) Clic DIRECTO en un SEGMENTO (estado) de la barra apilada: en
   // vista diaria abre el modal del detalle de ese día+estado SIN pasar por las
@@ -1604,10 +1604,10 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
   };
   const clicSegmentoOTPromesa = (etiqueta: string, data: any) => {
     const periodo = String(data?.payload?.periodo ?? data?.activeLabel ?? '');
-    if (vistaOTPromesa === 'mensual' && /^\d{4}-\d{2}$/.test(periodo)) {
+    if (vistaOT === 'mensual' && /^\d{4}-\d{2}$/.test(periodo)) {
       aplicarMesOT(periodo);
-      setVistaOTPromesa('diaria');
-    } else if (vistaOTPromesa === 'diaria' && /^\d{4}-\d{2}-\d{2}$/.test(periodo)) {
+      setVistaOT('diaria');
+    } else if (vistaOT === 'diaria' && /^\d{4}-\d{2}-\d{2}$/.test(periodo)) {
       setDiaCampoOT('promesa');
       setDiaOT(periodo);
       abrirDetalleSegmento(etiqueta, periodo, 'promesa');
@@ -2396,7 +2396,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
     );
   };
   const tooltipOT = hacerTooltipOT(vistaOT);
-  const tooltipOTPromesa = hacerTooltipOT(vistaOTPromesa, 'promesa');
+  const tooltipOTPromesa = hacerTooltipOT(vistaOT, 'promesa');
 
   // Datos visibles según la vista del gráfico. En vista diaria cada punto lleva
   // `ts` (ms de su fecha) para el eje de tiempo numérico, en orden ascendente.
@@ -5242,14 +5242,17 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                       <div className="IG-graficoTituloWrap">
                         <h2 className="IG-graficoTitulo">
                           🎯 On Time por período · Fecha promesa
-                          <span className="IG-graficoBadge">{diaOT ? 'Día' : vistaOTPromesa === 'diaria' ? 'Diario' : 'Mensual'}</span>
+                          <span className="IG-graficoBadge">{diaOT ? 'Día' : vistaOT === 'diaria' ? 'Diario' : 'Mensual'}</span>
                           <span className="IG-graficoBadge DC-badgeRango">{rangoFiltros}</span>
                         </h2>
                       </div>
                       <div className="IG-graficoAcciones">
+                        {/* (2026-12-19) Toggle de VISTA COMPARTIDA con el de
+                            despacho (alternarVistaOT): cambiarlo aquí cambia
+                            también el otro gráfico. */}
                         <div className="IG-toggleGrupo" role="group" aria-label="Vista On Time por fecha de promesa">
-                          <button className={`IG-toggleBtn ${vistaOTPromesa === 'mensual' ? 'IG-toggleBtnActivo' : ''}`} onClick={() => alternarVistaOTPromesa('mensual')}>Mensual</button>
-                          <button className={`IG-toggleBtn ${vistaOTPromesa === 'diaria' ? 'IG-toggleBtnActivo' : ''}`} onClick={() => alternarVistaOTPromesa('diaria')}>Diario</button>
+                          <button className={`IG-toggleBtn ${vistaOT === 'mensual' ? 'IG-toggleBtnActivo' : ''}`} onClick={() => alternarVistaOT('mensual')}>Mensual</button>
+                          <button className={`IG-toggleBtn ${vistaOT === 'diaria' ? 'IG-toggleBtnActivo' : ''}`} onClick={() => alternarVistaOT('diaria')}>Diario</button>
                         </div>
                       </div>
                     </div>
@@ -5263,13 +5266,13 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                         ? 'Toca una barra para ver sus guías'
                         : diaOT
                         ? 'Día fijado en el gráfico de despacho: estas son sus guías por promesa'
-                        : vistaOTPromesa === 'mensual'
+                        : vistaOT === 'mensual'
                           ? 'Toca una barra para ver sus días'
                           : 'Cada guía se ubica en la fecha contra la que se juzgó (cita o promesa) — toca un día para su detalle'
                     )}
                     <div className="DC-scrollOT">
                       <div
-                        key={`${vistaOTPromesa}-${diaOT ?? ''}-${[...segSelOT].sort().join(',')}|${filtrosAplicados.anios.join(',')}|${filtrosAplicados.meses.join(',')}|${grupoAplicado ?? ''}`}
+                        key={`${vistaOT}-${diaOT ?? ''}-${[...segSelOT].sort().join(',')}|${filtrosAplicados.anios.join(',')}|${filtrosAplicados.meses.join(',')}|${grupoAplicado ?? ''}`}
                         className="DC-swapOT"
                         style={{ width: '100%', height: 320, minWidth: diaOT && diaCampoOT === 'promesa' ? undefined : anchoMinOT(dataOTPromesaVis.length) }}
                       >
@@ -5346,7 +5349,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                         <ResponsiveContainer width="100%" height={320}>
                           <BarChart
                             data={dataOTPromesaVis}
-                            margin={{ top: vistaOTPromesa === 'diaria' ? 34 : 24, right: 20, left: 20, bottom: 10 }}
+                            margin={{ top: vistaOT === 'diaria' ? 34 : 24, right: 20, left: 20, bottom: 10 }}
                             onClick={clicBarraOTPromesa}
                             style={{ cursor: 'pointer' }}
                           >
@@ -5355,15 +5358,15 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                             dataKey="periodo"
                             tickFormatter={(v: string) => {
                               try {
-                                return vistaOTPromesa === 'diaria'
+                                return vistaOT === 'diaria'
                                   ? format(parseISO(v), 'd MMM', { locale: es })
                                   : format(parseISO(v + '-01'), 'MMM yy', { locale: es });
                               } catch { return v; }
                             }}
                             tick={{ fontSize: 11 }}
-                            angle={vistaOTPromesa === 'diaria' ? -90 : 0}
-                            textAnchor={vistaOTPromesa === 'diaria' ? 'end' : 'middle'}
-                            height={vistaOTPromesa === 'diaria' ? 60 : 30}
+                            angle={vistaOT === 'diaria' ? -90 : 0}
+                            textAnchor={vistaOT === 'diaria' ? 'end' : 'middle'}
+                            height={vistaOT === 'diaria' ? 60 : 30}
                           />
                           <YAxis tickFormatter={(v: number) => formatearEntero(v)} width={60} allowDecimals={false} />
                           {!esMovil && <Tooltip content={tooltipOTPromesa} cursor={{ fill: 'rgba(15, 25, 40, 0.06)' }} />}
@@ -5380,7 +5383,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                               animationEasing={ANIM_BARRAS.animationEasing}
                             >
                               {i === segActivosOT.length - 1 && (
-                                vistaOTPromesa === 'diaria' ? (
+                                vistaOT === 'diaria' ? (
                                   <LabelList dataKey="totalSel" content={etiquetaTotalDiarioOT} />
                                 ) : (
                                   <LabelList
