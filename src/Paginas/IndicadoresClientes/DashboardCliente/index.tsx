@@ -835,7 +835,15 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   // Zoom de día del OT (2026-10-30): 'YYYY-MM-DD' del día drill-down en la
   // vista diaria. Desde la v5 NO es solo visual: con `dia` el backend
   // recalcula todo el payload para ese día (ver obtenerInformeGuias).
+  // (2026-12-19) `diaCampoOT` = en cuál de los DOS gráficos gemelos se originó
+  // el zoom: 'emision' (· Fecha despacho → param `dia`, guías EMITIDAS ese
+  // día) o 'promesa' (· Fecha promesa → param `dia_promesa`, guías JUZGADAS
+  // ese día). El día es UNO y compartido: ambos gráficos lo reflejan (badge
+  // «Día»), pero el zoom horizontal con modal lo muestra el gráfico
+  // originario — el otro renderiza su vista normal SOBRE la población ya
+  // filtrada.
   const [diaOT, setDiaOT] = useState<string | null>(null);
+  const [diaCampoOT, setDiaCampoOT] = useState<'emision' | 'promesa'>('emision');
 
   // (2026-10-30) Filtro «Cliente final» (destinatario del TMS): autocomplete
   // desde la 5ª letra + multi-selección; se aplica con «Filtrar».
@@ -1012,8 +1020,14 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
       // (2026-10-30) Zoom de día: con `dia` el backend recalcula todo el
       // payload para las guías emitidas ese día (resumen, series y OT por
       // ciudad/destinatario) — así el portal entero sigue al día del zoom.
+      // (2026-12-19) El día puede ser de EMISIÓN (gráfico · Fecha despacho)
+      // o de PROMESA (gemelo · Fecha promesa → `dia_promesa`, guías juzgadas
+      // ese día): el parámetro depende del gráfico que originó el zoom.
       const paramsGuias = construirParamsGuias();
-      if (diaOT) paramsGuias.set('dia', diaOT);
+      if (diaOT) {
+        if (diaCampoOT === 'promesa') paramsGuias.set('dia_promesa', diaOT);
+        else paramsGuias.set('dia', diaOT);
+      }
       const response = await fetchAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/${clienteId}/guias?${paramsGuias.toString()}`);
       if (!response.ok) throw new Error('Error al obtener el informe de guías');
       const data: InformeGuiasResponse = await response.json();
@@ -1194,7 +1208,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   useEffect(() => {
     if (cliente && !trazaActiva) obtenerInformeGuias();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtrosAplicados, clienteId, diaOT, destAplicado, tipoServAplicado]);
+  }, [filtrosAplicados, clienteId, diaOT, diaCampoOT, destAplicado, tipoServAplicado]);
 
   const alternarInforme = () => {
     setInformeAbierto(o => !o);
@@ -1290,7 +1304,10 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
     // mantener (la serie diaria re-consultada ya no lo trae).
     if (diaOT && new Date(`${diaOT}T00:00:00`).getMonth() + 1 === mes) setDiaOT(null);
   };
-  const quitarDiaMiga = () => setDiaOT(null);
+  const quitarDiaMiga = () => {
+    setDiaOT(null);
+    setDiaCampoOT('emision'); // vuelve al origen por defecto
+  };
 
   // ── (2026-12-18) Chips de filtros activos: remociÓN INDIVIDUAL por VALOR
   // (destinatario y tipo de servicio pueden traer varios) y «Limpiar filtros».
@@ -1385,11 +1402,18 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
 
   // Bucket del día en zoom (si el filtro cambió y el día ya no existe, cae a
   // null y el gráfico vuelve solo a la vista diaria) — según el modo global.
+  // (2026-12-19) Bucket del día activo SEGÚN EL ORIGEN del zoom: emisión →
+  // serie diaria (ácida con el toggle); promesa → serie diaria por promesa
+  // (el gemelo no tiene variante ácida). Lo usan el zoom horizontal, el
+  // tacómetro, el breadcrumb, los chips y el Excel del OT.
   const bucketDiaOT = useMemo(
     () => (diaOT
-      ? (otAcido ? serieOTDiariaAcida : serieOTDiaria).find(b => b.periodo === diaOT) ?? null
+      ? (diaCampoOT === 'promesa'
+          ? serieOTDiariaPromesa
+          : (otAcido ? serieOTDiariaAcida : serieOTDiaria)
+        ).find(b => b.periodo === diaOT) ?? null
       : null),
-    [diaOT, otAcido, serieOTDiaria, serieOTDiariaAcida]
+    [diaOT, diaCampoOT, otAcido, serieOTDiaria, serieOTDiariaAcida, serieOTDiariaPromesa]
   );
 
   // Filtro de leyenda del OT (2026-10-30): los términos de la leyenda son
@@ -1521,39 +1545,72 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
   // de zoom) y pasa a la vista diaria, que llega ya acotada del backend.
   // Clic en una barra DIARIA → zoom de ese día: barras horizontales con sus
   // segmentos (sin fetch, todo sale de la serie diaria).
+  // (2026-12-19) `clicBarraOTPromesa`: MISMO contrato para el gemelo «· Fecha
+  // promesa» — el día del zoom lleva origen 'promesa' (corte por la fecha
+  // contra la que se juzgó, param `dia_promesa` del backend).
+  const aplicarMesOT = (periodo: string) => {
+    const [a, m] = periodo.split('-').map(Number);
+    setAniosSeleccionados([a]);
+    setMesesSeleccionados([m]);
+    setFiltrosAplicados({ anios: [a], meses: [m] });
+    setDiaOT(null);
+  };
   const clicBarraOT = (estado: any) => {
     const periodo = String(estado?.activeLabel ?? '');
     if (vistaOT === 'mensual' && /^\d{4}-\d{2}$/.test(periodo)) {
-      const [a, m] = periodo.split('-').map(Number);
-      setAniosSeleccionados([a]);
-      setMesesSeleccionados([m]);
-      setFiltrosAplicados({ anios: [a], meses: [m] });
+      aplicarMesOT(periodo);
       setVistaOT('diaria');
-      setDiaOT(null);
     } else if (vistaOT === 'diaria' && /^\d{4}-\d{2}-\d{2}$/.test(periodo)) {
+      setDiaCampoOT('emision');
+      setDiaOT(periodo);
+    }
+  };
+  const clicBarraOTPromesa = (estado: any) => {
+    const periodo = String(estado?.activeLabel ?? '');
+    if (vistaOTPromesa === 'mensual' && /^\d{4}-\d{2}$/.test(periodo)) {
+      aplicarMesOT(periodo);
+      setVistaOTPromesa('diaria');
+    } else if (vistaOTPromesa === 'diaria' && /^\d{4}-\d{2}-\d{2}$/.test(periodo)) {
+      setDiaCampoOT('promesa');
       setDiaOT(periodo);
     }
   };
   const alternarVistaOT = (v: 'mensual' | 'diaria') => {
     setVistaOT(v);
-    setDiaOT(null);
+    // Solo baja el día si el zoom vino de ESTE gráfico (el gemelo conserva
+    // el suyo: la población filtrada no cambia).
+    if (diaCampoOT === 'emision') setDiaOT(null);
+  };
+  const alternarVistaOTPromesa = (v: 'mensual' | 'diaria') => {
+    setVistaOTPromesa(v);
+    if (diaCampoOT === 'promesa') setDiaOT(null);
   };
   // (2026-12-18) Clic DIRECTO en un SEGMENTO (estado) de la barra apilada: en
   // vista diaria abre el modal del detalle de ese día+estado SIN pasar por las
   // barras horizontales del zoom de día (queda de fondo detrás del modal); en
   // vista mensual mantiene el zoom de mes (el detalle es de DÍA, no hay aún).
+  // (2026-12-19) Variante promesa para el gemelo (mismo modal, base del día
+  // filtrada por fecha_promesa).
   const clicSegmentoOT = (etiqueta: string, data: any) => {
     const periodo = String(data?.payload?.periodo ?? data?.activeLabel ?? '');
     if (vistaOT === 'mensual' && /^\d{4}-\d{2}$/.test(periodo)) {
-      const [a, m] = periodo.split('-').map(Number);
-      setAniosSeleccionados([a]);
-      setMesesSeleccionados([m]);
-      setFiltrosAplicados({ anios: [a], meses: [m] });
+      aplicarMesOT(periodo);
       setVistaOT('diaria');
-      setDiaOT(null);
     } else if (vistaOT === 'diaria' && /^\d{4}-\d{2}-\d{2}$/.test(periodo)) {
+      setDiaCampoOT('emision');
       setDiaOT(periodo);
-      abrirDetalleSegmento(etiqueta, periodo);
+      abrirDetalleSegmento(etiqueta, periodo, 'emision');
+    }
+  };
+  const clicSegmentoOTPromesa = (etiqueta: string, data: any) => {
+    const periodo = String(data?.payload?.periodo ?? data?.activeLabel ?? '');
+    if (vistaOTPromesa === 'mensual' && /^\d{4}-\d{2}$/.test(periodo)) {
+      aplicarMesOT(periodo);
+      setVistaOTPromesa('diaria');
+    } else if (vistaOTPromesa === 'diaria' && /^\d{4}-\d{2}-\d{2}$/.test(periodo)) {
+      setDiaCampoOT('promesa');
+      setDiaOT(periodo);
+      abrirDetalleSegmento(etiqueta, periodo, 'promesa');
     }
   };
 
@@ -2294,7 +2351,8 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
 
   // (2026-12-18) Fábrica del tooltip del OT: el mismo cuerpo sirve al gráfico
   // por despacho (vistaOT) y al gemelo por fecha de promesa (vistaOTPromesa).
-  const hacerTooltipOT = (vista: 'mensual' | 'diaria') => (props: any) => {
+  // (2026-12-19) `campo` rotula la fecha del bucket (emisión/promesa).
+  const hacerTooltipOT = (vista: 'mensual' | 'diaria', campo: 'emision' | 'promesa' = 'emision') => (props: any) => {
     if (!props.active || !props.payload || !props.payload.length) return null;
     const d = props.payload[0].payload as BucketOT;
     const fechaTxt = vista === 'diaria'
@@ -2319,7 +2377,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
     }
     return (
       <div className="IG-tooltipSerie">
-        <p className="IG-tooltipSerieFecha">{fechaTxt} <span style={{ color: '#8aa0b8' }}>(emisión)</span></p>
+        <p className="IG-tooltipSerieFecha">{fechaTxt} <span style={{ color: '#8aa0b8' }}>({campo === 'promesa' ? 'promesa' : 'emisión'})</span></p>
         {segActivosOT.map(s => (d[s.clave] as number) > 0 ? (
           <p key={s.clave}>
             <span className="IG-tooltipEtapa" style={{ background: s.color }} />{s.etiqueta}: <b>{formatearEntero(d[s.clave] as number)}</b>
@@ -2338,7 +2396,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
     );
   };
   const tooltipOT = hacerTooltipOT(vistaOT);
-  const tooltipOTPromesa = hacerTooltipOT(vistaOTPromesa);
+  const tooltipOTPromesa = hacerTooltipOT(vistaOTPromesa, 'promesa');
 
   // Datos visibles según la vista del gráfico. En vista diaria cada punto lleva
   // `ts` (ms de su fecha) para el eje de tiempo numérico, en orden ascendente.
@@ -2706,22 +2764,30 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
     [detalleSegOT, filasDiaOT]
   );
 
-  const abrirDetalleSegmento = async (etiqueta: string, diaExplicito?: string) => {
+  const abrirDetalleSegmento = async (etiqueta: string, diaExplicito?: string, campo?: 'emision' | 'promesa') => {
     // (2026-12-18) `diaExplicito`: apertura DIRECTA desde el clic en un
     // segmento de la vista diaria — setDiaOT todavía no se refleja en el
     // estado al momento de este handler (stale), así que el día viaja explícito.
+    // (2026-12-19) `campo`: origen del día (emisión o promesa) — decide contra
+    // qué fecha se filtran las filas del modal; sin él usa el origen vigente.
     const dia = diaExplicito ?? diaOT;
+    const campoEf = campo ?? diaCampoOT;
     const seg = segmentosOTVista.find(s => s.etiqueta === etiqueta);
     if (!seg || !dia) return;
     const clave = seg.clave as string;
     setDetalleSegOT(prev => (prev === clave ? null : clave)); // toggle al clicar la activa
     setDiaDetalleOT(dia);
-    if (diaCacheOT === dia) return;
+    const claveCache = `${dia}|${campoEf}`;
+    if (diaCacheOT === claveCache) return;
     setCargandoDetalleOT(true);
     try {
       const { filas } = await obtenerFilasGuias(new URLSearchParams({ pagina: '1', limite: '30000' }));
-      setFilasDiaOT(filas.filter(f => (f.fecha_emision || '').startsWith(dia)));
-      setDiaCacheOT(dia);
+      setFilasDiaOT(filas.filter(f => (
+        campoEf === 'promesa'
+          ? (f.fecha_promesa || '') === dia
+          : (f.fecha_emision || '').startsWith(dia)
+      )));
+      setDiaCacheOT(claveCache);
     } catch (err) {
       setErrorGuias(err instanceof Error ? err.message : 'Error al cargar el detalle del día');
       setDetalleSegOT(null);
@@ -2752,13 +2818,19 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
     setDestModal(destinatario);
     setDestModalCliente(null);
     setDestModalVista('tabla');
-    const firma = `${firmaFiltrosGuias()}|${diaOT ?? ''}`;
+    const firma = `${firmaFiltrosGuias()}|${diaOT ?? ''}|${diaCampoOT}`;
     if (destModalFirma === firma && filasDestModal.length > 0) return; // cache fresca
     setCargandoDestModal(true);
     try {
       const { filas } = await obtenerFilasGuias(new URLSearchParams({ pagina: '1', limite: '30000' }));
       let base = filas.filter(f => (f.destinatario || '') === destinatario);
-      if (diaOT) base = base.filter(f => (f.fecha_emision || '').startsWith(diaOT));
+      if (diaOT) {
+        base = base.filter(f => (
+          diaCampoOT === 'promesa'
+            ? (f.fecha_promesa || '') === diaOT
+            : (f.fecha_emision || '').startsWith(diaOT)
+        ));
+      }
       setFilasDestModal(base);
       setDestModalFirma(firma);
     } catch (err) {
@@ -2896,7 +2968,10 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
   // arriba) se pintaba encima: tocar «Cumplieron» disparaba «Con novedad».
   // Alto de fila = alto del eje ÷ ticks visibles (`visibleTicksCount`, que
   // recharts SÍ pasa), acotado 18..28 para no invadir la fila vecina.
-  const tickSegmentoDia = (props: any) => {
+  // (2026-12-19) Factory del tick: el zoom de día existe en los DOS gráficos
+  // gemelos — el campo (emisión/promesa) decide contra qué fecha filtra el
+  // modal que abre la etiqueta.
+  const hacerTickSegmentoDia = (campo: 'emision' | 'promesa') => (props: any) => {
     const { x, y, width, height, visibleTicksCount, payload } = props;
     const etiqueta = String(payload?.value ?? '');
     const w = Number(width) || 110;
@@ -2905,11 +2980,11 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
     return (
       <g
         className="DC-tickSegmento"
-        onClick={() => abrirDetalleSegmento(etiqueta)}
+        onClick={() => abrirDetalleSegmento(etiqueta, undefined, campo)}
         role="button"
         tabIndex={0}
         aria-label={`Ver las guías de ${etiqueta}`}
-        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') abrirDetalleSegmento(etiqueta); }}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') abrirDetalleSegmento(etiqueta, undefined, campo); }}
       >
         <title>Ver las guías de {etiqueta}</title>
         {/* hit area de toda la celda de la etiqueta (rect transparente ATRÁS,
@@ -2921,6 +2996,8 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
       </g>
     );
   };
+  const tickSegmentoDia = hacerTickSegmentoDia('emision');
+  const tickSegmentoDiaPromesa = hacerTickSegmentoDia('promesa');
 
   const exportarDetalleDia = async () => {
     const seg = segmentosOTVista.find(s => s.clave === detalleSegOT);
@@ -2962,7 +3039,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
       setDetalleSegOT(null);
       setDiaDetalleOT(null);
     }
-  }, [diaOT, detalleSegOT, diaDetalleOT]);
+  }, [diaOT, diaCampoOT, detalleSegOT, diaDetalleOT]);
   useEffect(() => { setDetalleSegOT(null); setDiaCacheOT(null); setFilasDiaOT([]); }, [filtrosAplicados, grupoAplicado]);
   // (2026-12-18) Igual para el modal de clientes del destinatario: Escape lo
   // cierra y cambiar el día o los filtros también (la base corresponde al
@@ -2974,7 +3051,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
     return () => window.removeEventListener('keydown', fn);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [destModal]);
-  useEffect(() => { cerrarDestModal(); }, [diaOT]);
+  useEffect(() => { cerrarDestModal(); }, [diaOT, diaCampoOT]);
   useEffect(() => { cerrarDestModal(); setDestModalFirma(null); setFilasDestModal([]); }, [filtrosAplicados, grupoAplicado]);
   useEffect(() => { cerrarDestModal(); }, [destAplicado, tipoServAplicado, trazaActiva]);
 
@@ -3034,7 +3111,15 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
       // segmentos). Lleva ADELANTE el detalle del cálculo del OT (filaOTExcel).
       const { filas } = await obtenerFilasGuias(new URLSearchParams({ pagina: '1', limite: '30000' }));
       let filasHoja = filas;
-      if (diaZoom) filasHoja = filasHoja.filter(f => (f.fecha_emision || '').startsWith(diaZoom));
+      // (2026-12-19) El día del zoom puede ser de EMISIÓN o de PROMESA (el
+      // gemelo también tiene zoom): el recorte sigue el origen del día.
+      if (diaZoom) {
+        filasHoja = filasHoja.filter(f => (
+          diaCampoOT === 'promesa'
+            ? (f.fecha_promesa || '') === diaZoom
+            : (f.fecha_emision || '').startsWith(diaZoom)
+        ));
+      }
       if (filtrandoSeg) filasHoja = filasHoja.filter(f => segSelOT.has(segmentoDeFila(f)));
       // (2026-12-18, pedido del área) filaOTExcel ya viaja SIN «F. Cita» en
       // TODOS los Excel del OT (gráfico, detalle del día y destinatario) —
@@ -3690,7 +3775,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
             ))}
             {diaOT && (
               <button type="button" className="DC-chipFiltro" onClick={quitarDiaMiga} title="Salir del zoom de día (vuelve a la vista diaria del período)">
-                <span className="DC-chipFiltroCat">Día</span> {format(parseISO(diaOT), "d 'de' MMMM", { locale: es })} <span className="DC-chipFiltroX" aria-hidden="true">✕</span>
+                <span className="DC-chipFiltroCat">Día{diaCampoOT === 'promesa' ? ' (promesa)' : ''}</span> {format(parseISO(diaOT), "d 'de' MMMM", { locale: es })} <span className="DC-chipFiltroX" aria-hidden="true">✕</span>
               </button>
             )}
             {grupoAplicado && (
@@ -4833,7 +4918,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                       <div className="IG-graficoTituloWrap">
                         <h2 className="IG-graficoTitulo">
                           🎯 On Time por período · Fecha despacho
-                          <span className="IG-graficoBadge">{diaOT && bucketDiaOT ? 'Día' : vistaOT === 'diaria' ? 'Diario' : 'Mensual'}</span>
+                          <span className="IG-graficoBadge">{diaOT ? 'Día' : vistaOT === 'diaria' ? 'Diario' : 'Mensual'}</span>
                           <span className="IG-graficoBadge DC-badgeRango">{rangoFiltros}</span>
                         </h2>
                       </div>
@@ -4859,8 +4944,10 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                       'despacho',
                       segSelOT.size > 0
                         ? 'El filtro de estados aplica a ambos gráficos y ciudad/destinatario'
-                        : diaOT && bucketDiaOT
+                        : diaOT && diaCampoOT === 'emision' && bucketDiaOT
                         ? 'Toca una barra para ver sus guías'
+                        : diaOT
+                        ? 'Día fijado en el gemelo (fecha promesa): estas son sus guías por despacho'
                         : vistaOT === 'mensual'
                           ? 'Toca una barra para ver sus días'
                           : 'Toca un día para ver su detalle'
@@ -4873,9 +4960,9 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                     <div
                       key={`${vistaOT}-${diaOT ?? ''}-${[...segSelOT].sort().join(',')}|${filtrosAplicados.anios.join(',')}|${filtrosAplicados.meses.join(',')}|${grupoAplicado ?? ''}`}
                       className="DC-swapOT"
-                      style={{ width: '100%', height: 320, minWidth: diaOT ? undefined : anchoMinOT(dataOTVis.length) }}
+                      style={{ width: '100%', height: 320, minWidth: diaOT && diaCampoOT === 'emision' ? undefined : anchoMinOT(dataOTVis.length) }}
                     >
-                      {diaOT && bucketDiaOT ? (
+                      {diaOT && diaCampoOT === 'emision' && bucketDiaOT ? (
                         /* Zoom de día: barras HORIZONTALES, una por segmento
                            >0 del día (mismo orden y color de la pila). Clic en
                            una barra → tabla de detalle con las guías de ese
@@ -5036,6 +5123,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                             <h3 className="DC-detalleDiaTitulo">
                               <span className="IG-tooltipEtapa" style={{ background: seg.color }} />
                               {seg.etiqueta} · {format(parseISO(diaOT), "d 'de' MMMM yyyy", { locale: es })}
+                              {diaCampoOT === 'promesa' && <span style={{ color: '#8aa0b8', fontWeight: 400 }}> (fecha promesa)</span>}
                               <span className="DC-detalleDiaN">
                                 {cargandoDetalleOT ? 'cargando…' : `${formatearEntero(filasDetalleDia.length)} guías`}
                               </span>
@@ -5139,9 +5227,14 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                   mismas barras apiladas y segmentos, pero cada guía se ubica en
                   la fecha CONTRA LA QUE SE JUZGÓ (cita si la hay, si no la
                   promesa de tarifa/fallback). Comparte el filtro de leyenda del
-                  gráfico de la izquierda; sin drill-down ni Excel (el
-                  detalle/zoom del otro está anclado a fecha de despacho).
-                  Guías sin promesa evaluable no tienen fecha → no aparecen. */}
+                  gráfico de la izquierda.
+                  (2026-12-19) MISMOS CLICS que su hermano: barra mensual →
+                  aplica el filtro de mes; barra/segmento diario → zoom de día
+                  (barras horizontales + modal, día con origen 'promesa'). El
+                  día es UNO compartido: si el zoom nació en el despacho, este
+                  gráfico muestra su vista normal sobre esa población (badge
+                  «Día»). Guías sin promesa evaluable no tienen fecha → no
+                  aparecen. */}
               <div className="IG-graficoContainer">
                 {dataOTPromesa.length > 0 ? (
                   <>
@@ -5149,14 +5242,14 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                       <div className="IG-graficoTituloWrap">
                         <h2 className="IG-graficoTitulo">
                           🎯 On Time por período · Fecha promesa
-                          <span className="IG-graficoBadge">{vistaOTPromesa === 'diaria' ? 'Diario' : 'Mensual'}</span>
+                          <span className="IG-graficoBadge">{diaOT ? 'Día' : vistaOTPromesa === 'diaria' ? 'Diario' : 'Mensual'}</span>
                           <span className="IG-graficoBadge DC-badgeRango">{rangoFiltros}</span>
                         </h2>
                       </div>
                       <div className="IG-graficoAcciones">
                         <div className="IG-toggleGrupo" role="group" aria-label="Vista On Time por fecha de promesa">
-                          <button className={`IG-toggleBtn ${vistaOTPromesa === 'mensual' ? 'IG-toggleBtnActivo' : ''}`} onClick={() => setVistaOTPromesa('mensual')}>Mensual</button>
-                          <button className={`IG-toggleBtn ${vistaOTPromesa === 'diaria' ? 'IG-toggleBtnActivo' : ''}`} onClick={() => setVistaOTPromesa('diaria')}>Diario</button>
+                          <button className={`IG-toggleBtn ${vistaOTPromesa === 'mensual' ? 'IG-toggleBtnActivo' : ''}`} onClick={() => alternarVistaOTPromesa('mensual')}>Mensual</button>
+                          <button className={`IG-toggleBtn ${vistaOTPromesa === 'diaria' ? 'IG-toggleBtnActivo' : ''}`} onClick={() => alternarVistaOTPromesa('diaria')}>Diario</button>
                         </div>
                       </div>
                     </div>
@@ -5166,14 +5259,96 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                       'promesa',
                       segSelOT.size > 0
                         ? 'El filtro de estados aplica a ambos gráficos y ciudad/destinatario'
-                        : 'Cada guía se ubica en la fecha contra la que se juzgó (cita o promesa)'
+                        : diaOT && diaCampoOT === 'promesa' && bucketDiaOT
+                        ? 'Toca una barra para ver sus guías'
+                        : diaOT
+                        ? 'Día fijado en el gráfico de despacho: estas son sus guías por promesa'
+                        : vistaOTPromesa === 'mensual'
+                          ? 'Toca una barra para ver sus días'
+                          : 'Cada guía se ubica en la fecha contra la que se juzgó (cita o promesa) — toca un día para su detalle'
                     )}
                     <div className="DC-scrollOT">
-                      <div style={{ width: '100%', minWidth: anchoMinOT(dataOTPromesa.length), height: 320 }}>
-                        <ResponsiveContainer width="100%" height="100%">
+                      <div
+                        key={`${vistaOTPromesa}-${diaOT ?? ''}-${[...segSelOT].sort().join(',')}|${filtrosAplicados.anios.join(',')}|${filtrosAplicados.meses.join(',')}|${grupoAplicado ?? ''}`}
+                        className="DC-swapOT"
+                        style={{ width: '100%', height: 320, minWidth: diaOT && diaCampoOT === 'promesa' ? undefined : anchoMinOT(dataOTPromesaVis.length) }}
+                      >
+                      {diaOT && diaCampoOT === 'promesa' && bucketDiaOT ? (
+                        /* Zoom de día (promesa): barras HORIZONTALES, una por
+                           segmento >0 de las guías juzgadas ese día. Clic →
+                           modal con las guías de ese día+segmento. */
+                        <ResponsiveContainer width="100%" height={320}>
+                          <BarChart
+                            data={segmentosDiaOT}
+                            layout="vertical"
+                            margin={{ top: 16, right: 48, left: 16, bottom: 8 }}
+                            style={{ cursor: 'pointer' }}
+                          >
+                            <CartesianGrid strokeDasharray="3 3" />
+                            <XAxis
+                              type="number"
+                              allowDecimals={false}
+                              tickFormatter={(v: number) => formatearEntero(v)}
+                              tick={{ fontSize: 11 }}
+                            />
+                            <YAxis
+                              type="category"
+                              dataKey="etiqueta"
+                              width={130}
+                              tick={tickSegmentoDiaPromesa}
+                              interval={0}
+                            />
+                            {!esMovil && (
+                            <Tooltip
+                              content={(props: any) => {
+                                if (!props.active || !props.payload?.length) return null;
+                                const s = props.payload[0].payload as { etiqueta: string; cantidad: number };
+                                const pctDia = bucketDiaOT.total > 0 ? Math.round((s.cantidad / bucketDiaOT.total) * 100) : null;
+                                const pct = pctOT(bucketDiaOT);
+                                return (
+                                  <div className="IG-tooltipSerie">
+                                    <p className="IG-tooltipSerieFecha">
+                                      {format(parseISO(diaOT), "d 'de' MMMM yyyy", { locale: es })} <span style={{ color: '#8aa0b8' }}>(promesa)</span>
+                                    </p>
+                                    <p><b>{s.etiqueta}</b>: {formatearEntero(s.cantidad)}{pctDia != null ? ` (${pctDia}% del día)` : ''}</p>
+                                    <p className="IG-tooltipSerieSub">
+                                      Guías juzgadas el día: {formatearEntero(bucketDiaOT.total)} · % OT: {pct ?? '—'}
+                                    </p>
+                                  </div>
+                                );
+                              }}
+                              cursor={{ fill: 'rgba(15, 25, 40, 0.06)' }}
+                            />
+                            )}
+                            <Bar
+                              dataKey="cantidad"
+                              name="Guías"
+                              radius={[0, 4, 4, 0]}
+                              onClick={(data: any) => abrirDetalleSegmento(String(data?.payload?.etiqueta ?? ''), undefined, 'promesa')}
+                              isAnimationActive={ANIM_BARRAS.isAnimationActive}
+                              animationDuration={ANIM_BARRAS.animationDuration}
+                              animationEasing={ANIM_BARRAS.animationEasing}
+                            >
+                              {segmentosDiaOT.map(s => (
+                                <Cell key={s.etiqueta} fill={s.color} />
+                              ))}
+                              <LabelList
+                                dataKey="cantidad"
+                                position="right"
+                                offset={8}
+                                formatter={(v: number) => (v > 0 ? `${v}` : '')}
+                                style={{ fill: '#0f1928', fontSize: 11, fontWeight: 700 }}
+                              />
+                            </Bar>
+                          </BarChart>
+                        </ResponsiveContainer>
+                      ) : (
+                        <ResponsiveContainer width="100%" height={320}>
                           <BarChart
                             data={dataOTPromesaVis}
                             margin={{ top: vistaOTPromesa === 'diaria' ? 34 : 24, right: 20, left: 20, bottom: 10 }}
+                            onClick={clicBarraOTPromesa}
+                            style={{ cursor: 'pointer' }}
                           >
                           <CartesianGrid strokeDasharray="3 3" />
                           <XAxis
@@ -5199,6 +5374,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                               name={s.etiqueta}
                               stackId="otPromesa"
                               fill={s.color}
+                              onClick={(d: any) => clicSegmentoOTPromesa(s.etiqueta, d)}
                               isAnimationActive={ANIM_BARRAS.isAnimationActive}
                               animationDuration={ANIM_BARRAS.animationDuration}
                               animationEasing={ANIM_BARRAS.animationEasing}
@@ -5220,6 +5396,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                           ))}
                         </BarChart>
                         </ResponsiveContainer>
+                      )}
                       </div>
                     </div>
                   </>
