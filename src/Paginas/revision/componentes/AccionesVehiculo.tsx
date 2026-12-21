@@ -3,10 +3,16 @@ import React from "react";
 import Cookies from "js-cookie";
 import axios from "axios";
 import Swal from "sweetalert2";
-import { FaCheckCircle, FaTimesCircle, FaBan, FaUndo, FaSyncAlt, FaIdCard } from "react-icons/fa";
+import { FaCheckCircle, FaTimesCircle, FaBan, FaUndo, FaSyncAlt, FaIdCard, FaExchangeAlt } from "react-icons/fa";
 import { Vehiculo } from "../tipos";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL;
+
+/** Escapa HTML de datos de cuentas (correo/nombre) antes de meterlos en un
+ *  Swal.html (las listas de radios se arman en HTML plano). */
+const esc = (v: any) => String(v ?? "")
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Estampa el actor de Seguridad en las mutaciones de /revision (bitácora
  *  de auditoría del vehículo): quién aprobó/devolvió/inactivó/subió. */
@@ -426,6 +432,125 @@ const AccionesVehiculo: React.FC<AccionesVehiculoProps> = ({ veh, alCambiar }) =
     }
   };
 
+  /**
+   * REASIGNAR RESPONSABLE (2026-12-21, pedido del usuario): cuando el tenedor
+   * dueño de la ficha ya no puede operarla (fallecimiento — caso real QJY400
+   * con propietario y tenedor fallecidos —, venta, herencia), Seguridad
+   * entrega la placa a OTRA cuenta existente. No cambia el estado del vehículo
+   * ni sus documentos: queda en auditoría (correo viejo → nuevo + motivo). Si
+   * la PERSONA del tenedor cambió, sus datos/documentos se actualizan aparte
+   * en la pestaña Datos (ese flujo baja a re-revisión y re-dispara estudios).
+   */
+  const reasignarResponsable = async () => {
+    // Paso 1: buscar la cuenta del nuevo responsable.
+    const { value: q } = await Swal.fire({
+      icon: 'question',
+      title: `Reasignar responsable de ${veh.placa}`,
+      html: `Entrega esta ficha a <b>otra cuenta existente</b> (fallecimiento, venta,
+             herencia...).<br/><br/>Busca al NUEVO responsable por correo, cédula o nombre.`,
+      input: 'text',
+      inputPlaceholder: 'Correo, cédula o nombre...',
+      showCancelButton: true,
+      confirmButtonText: 'Buscar',
+      cancelButtonText: 'Cancelar',
+      preConfirm: (v: string) => {
+        if (!v || v.trim().length < 3) {
+          Swal.showValidationMessage('Escribe al menos 3 caracteres');
+          return false;
+        }
+        return v.trim();
+      },
+    });
+    if (!q) return;
+
+    let cuentas: any[] = [];
+    try {
+      const { data } = await axios.get(`${API_BASE}/conductores/buscar`, {
+        params: { q, _t: Date.now() },
+      });
+      cuentas = data.cuentas || [];
+    } catch {
+      Swal.fire('Error', 'No se pudo buscar cuentas.', 'error');
+      return;
+    }
+    if (!cuentas.length) {
+      Swal.fire({
+        icon: 'info',
+        title: 'Sin resultados',
+        html: `Ninguna cuenta coincide con «${esc(q)}».<br/><br/>
+               <small>Si el nuevo responsable aún no tiene cuenta, créala primero desde
+               <b>/revision → Alta de vehículo</b> y vuelve aquí.</small>`,
+      });
+      return;
+    }
+
+    // Paso 2: elegir de la lista (radios en HTML plano, patrón de VistaAlta).
+    const opciones = cuentas.map((c, i) => `
+      <label style="display:block; text-align:left; border:1px solid #e3e3e3;
+                   border-radius:8px; padding:8px 10px; margin:6px 0; cursor:pointer;">
+        <input type="radio" name="cuenta" value="${i}" ${i === 0 ? 'checked' : ''}
+               style="margin-right:8px;" />
+        <b>${esc(c.correo)}</b>
+        <small style="color:#888;">(${esc(c.perfil)}${c.cedula ? ` · CC ${esc(c.cedula)}` : ''})</small><br/>
+        <small style="color:#888;">${esc(c.nombre || '—')}${c.placas_propias ? ` · ${c.placas_propias} placa(s) propia(s)` : ''}</small>
+      </label>`).join('');
+    const resElegir = await Swal.fire({
+      title: 'Elige el nuevo responsable',
+      html: opciones,
+      showCancelButton: true,
+      confirmButtonText: 'Continuar',
+      cancelButtonText: 'Cancelar',
+      preConfirm: () => {
+        const sel = document.querySelector<HTMLInputElement>('input[name="cuenta"]:checked');
+        return sel ? Number(sel.value) : Swal.showValidationMessage('Elige una cuenta');
+      },
+    });
+    if (!resElegir.isConfirmed || resElegir.value === undefined) return;
+    const cuenta = cuentas[Number(resElegir.value)];
+
+    // Paso 3: confirmar (con motivo opcional para la auditoría).
+    const resConfirmar = await Swal.fire({
+      icon: 'warning',
+      title: 'Confirmar la reasignación',
+      html: `La ficha de <b>${veh.placa}</b> pasará a:<br/>
+             <b style="color:#00a5b5;">${esc(cuenta.correo)}</b> (${esc(cuenta.perfil)}).<br/><br/>
+             <small>El vehículo <b>NO pierde su estado</b> ni sus documentos: solo cambia
+             quién la administra. Si la <b>persona</b> del tenedor cambió, actualiza sus
+             datos y documentos en la pestaña <b>Datos</b> (eso sí baja a re-revisión
+             con los estudios de seguridad nuevos).</small>`,
+      input: 'textarea',
+      inputPlaceholder: 'Motivo (opcional): p. ej. "fallecimiento del tenedor, entrega a la familia"...',
+      showCancelButton: true,
+      confirmButtonText: 'Reasignar',
+      confirmButtonColor: '#e67e22',
+      cancelButtonText: 'Cancelar',
+    });
+    if (!resConfirmar.isConfirmed) return;
+    const motivo = (resConfirmar.value || '').trim();
+
+    try {
+      Swal.fire({ title: 'Reasignando...', didOpen: () => Swal.showLoading() });
+      const formData = new FormData();
+      formData.append("id_usuario", cuenta.id);
+      if (motivo) formData.append("motivo", motivo);
+      marcarSeguridad(formData);
+      const { data } = await axios.put(
+        `${API_BASE}/vehiculos/reasignar-responsable/${veh.placa}`, formData);
+      const avisoSinPlacas = data?.anterior_sin_placas
+        ? '<br/><br/>ℹ️ El responsable anterior <b>ya no tiene ninguna placa</b>: puedes '
+          + 'desactivar su cuenta desde <b>/revision → Alta de vehículo → Cuentas sin vehículo</b>.'
+        : '';
+      Swal.fire({
+        icon: 'success',
+        title: 'Responsable reasignado',
+        html: `${esc(data?.message || 'Ficha reasignada.')}${avisoSinPlacas}`,
+      });
+      alCambiar(`Responsable de ${veh.placa} reasignado`);
+    } catch (error: any) {
+      Swal.fire('Error', error?.response?.data?.detail || 'Error al reasignar el responsable.', 'error');
+    }
+  };
+
   const estado = veh.estadoIntegra;
 
   return (
@@ -474,6 +599,14 @@ const AccionesVehiculo: React.FC<AccionesVehiculoProps> = ({ veh, alCambiar }) =
       <button className="rev-btn rev-btn--secundario" onClick={corregirPlaca}
               title="Corregir un error de digitación en la placa (queda en auditoría)">
         <FaIdCard /> Corregir placa
+      </button>
+      {/* Reasignar responsable (2026-12-21): cambio de TENENCIA de la ficha
+          (cuenta dueña), no de datos — mismo criterio de corregir placa: no
+          es una transición de estado. Disponible en todos los estados (un
+          rechazado lo bloquea el backend). */}
+      <button className="rev-btn rev-btn--secundario" onClick={reasignarResponsable}
+              title="Entregar la ficha a otra cuenta (fallecimiento, venta, herencia...) — queda en auditoría">
+        <FaExchangeAlt /> Reasignar responsable
       </button>
     </div>
   );

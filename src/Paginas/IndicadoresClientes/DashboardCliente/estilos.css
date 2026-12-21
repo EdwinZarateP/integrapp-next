@@ -639,24 +639,62 @@
 /* ── (2026-10-30) Vista Operación: consulta de guía en Siscore ── */
 /* (2026-10-31) Cards de atención de la pestaña Operación: pedidos
    entregados / destinatarios / ciudades del período filtrado. */
-.DC-opStats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+/* (2026-12-21) DOS grupos de cards en la pestaña Operación: las
+   informativas (Actividad del período, sin clic) y las de SEGUIMIENTO
+   (clicables → modal con la tabla). Cada grupo con SU caption y SU fila. */
+.DC-opGrupos {
+  display: flex;
+  flex-direction: column;
   gap: 0.9rem;
   margin-bottom: 0.9rem;
+}
+.DC-opGrupoTitulo {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--ea-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  margin: 0 0 0.4rem;
+  text-align: center;
+}
+.DC-opGrupoNota {
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+  color: #5e8a28;
+  font-size: 0.66rem;
+}
+/* Card INFORMATIVA: filo neutro — NO es clicable (el verde queda para las
+   de seguimiento, que son las que abren el modal); sin elevación de hover
+   para no invitar al clic. */
+.DC-opStat.DC-opStatInfo {
+  border-left-color: #94a3b8;
+}
+.DC-opStat.DC-opStatInfo:hover {
+  transform: none;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.04);
+}
+.DC-opStats {
+  display: grid;
+  /* (2026-12-21) Cards compactas que NO estiran a todo el ancho: tope de
+     210px por card (mínimo 160 en móvil) y el grupo CENTRADO — ocupa solo
+     lo que sus cards necesitan. */
+  grid-template-columns: repeat(auto-fit, minmax(160px, 210px));
+  justify-content: center;
+  gap: 0.6rem;
 }
 .DC-opStat {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.25rem;
   background: var(--ea-surface);
   border: 1px solid var(--ea-border);
   /* Semáforo ejecutivo del sistema de diseño: filo izquierdo de 4px
      (.kpi-border-good) + elevación sutil al pasar el mouse. */
   border-left: 4px solid var(--ea-success);
   border-radius: 10px;
-  padding: 1.1rem 1rem;
+  padding: 0.8rem 0.6rem;
   text-align: center;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.04);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
@@ -665,9 +703,9 @@
   transform: translateY(-2px);
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
 }
-.DC-opStatIcono { font-size: 1.7rem; line-height: 1; }
+.DC-opStatIcono { font-size: 1.25rem; line-height: 1; }
 .DC-opStatValor {
-  font-size: 1.9rem;
+  font-size: 1.5rem;
   font-weight: 800;
   color: var(--ea-text-primary);
   line-height: 1.15;
@@ -690,6 +728,102 @@
   color: var(--ea-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.06em;
+}
+/* (2026-12-21) Card «Cumplimiento de citas»: subtítulo del conteo bajo el %. */
+.DC-opStatSub {
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--ea-text-muted);
+  line-height: 1;
+  min-height: 1em;
+}
+
+/* (2026-12-21) Detalle de las cards de Operación en MODAL A PANTALLA
+   COMPLETA (toda card clicable): mismo overlay/animación de los demás
+   modales (DC-modalFondo/DC-modalCard), pero ocupando casi todo el
+   viewport para la tabla con paginación. Cierre: ✕, fondo o Escape. */
+.DC-modalFondo.DC-modalPendFondo {
+  padding: 0.6rem;
+}
+/* Compuesto para ganarle al .DC-modalCard base (85vh / 1000px), que vive
+   más abajo en el archivo. (2026-12-21, ajuste) Ancho acotado (~1100px):
+   alto casi completo de la pantalla, pero SIN estirarse a todo el ancho. */
+.DC-modalCard.DC-modalPendCard {
+  width: min(1100px, 96vw);
+  height: 96vh;
+  max-height: 96vh;
+}
+/* Respiro interior del modal: el header IG-graficoHeader NO trae padding
+   propio (lo daba el IG-graficoContainer de origen, que acá no está) — sin
+   esto el título, el buscador y la tabla van pegados al borde. */
+.DC-modalPendCard .IG-graficoHeader {
+  flex-shrink: 0;
+  padding: 1rem 1.1rem 0.2rem;
+}
+.DC-modalPendCard .DC-pendToolbar {
+  flex-shrink: 0;
+  padding: 0 1.1rem 0.55rem;
+}
+.DC-modalPendCard .DC-opError { padding: 0 1.1rem; }
+.DC-modalPendCard .IG-sinDatos { padding-left: 1.1rem; padding-right: 1.1rem; }
+/* La tabla llena el modal (los max-height de DC-detalleDiaTabla/DC-pendTabla
+   NO aplican acá — compuesto para ganarles, viven más abajo) y la paginación
+   queda pegada abajo. */
+.DC-detalleDiaTabla.DC-pendTablaModal {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  margin: 0 1.1rem;
+}
+.DC-pendPag {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.55rem 0.9rem;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+.DC-pendPagInfo {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #475569;
+  white-space: nowrap;
+}
+.DC-pendPagBotones {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.DC-pendPagBtn {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 0.45rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.DC-pendPagBtn:hover:not(:disabled) { border-color: #98c74c; color: #0f1728; }
+.DC-pendPagBtn:disabled { opacity: 0.4; cursor: default; }
+.DC-pendPagBtnAct {
+  background: #98c74c;
+  border-color: #98c74c;
+  color: #0f1928;
+}
+.DC-pendPagSep {
+  color: #94a3b8;
+  font-size: 0.78rem;
+  padding: 0 0.15rem;
+}
+@media (max-width: 768px) {
+  .DC-pendPag { justify-content: center; }
+  .DC-pendTablaModal { max-height: none; }
 }
 
 .DC-opBusqueda {
@@ -2540,6 +2674,19 @@
 .DC-pendDiasVenc { color: #DC2626; }
 .DC-pendDiasOk { color: #16A34A; }
 .DC-pendDiasHoy { color: #B45309; }
+/* (2026-12-21) Chips del veredicto de cumplimiento de la cita (sección
+   «citas» de la pestaña Operación) — paleta semántica de los chips OT. */
+.DC-chipCita {
+  display: inline-block;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.DC-chipCitaOk { background: #D1FAE5; color: #065F46; }
+.DC-chipCitaNoDia { background: #FEE2E2; color: #B91C1C; }
+.DC-chipCitaNoFranja { background: #FFEDD5; color: #9A3412; }
 
 /* (2026-11-10, tarde) UX tablas de pendientes: buscador + encabezados
    ordenables + zebra/hover de filas. */

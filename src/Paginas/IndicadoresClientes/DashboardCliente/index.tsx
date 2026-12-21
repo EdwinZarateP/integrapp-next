@@ -206,6 +206,13 @@ type ResumenGuias = {
   // ENTREGADAS del período filtrado.
   destinatarios_atendidos?: number;
   ciudades_atendidas?: number;
+  // (2026-12-21) Card «Cumplimiento de citas»: entregadas con cita juzgadas
+  // CON FRANJA (veredicto cumplió / no_dia / no_franja).
+  citas_total?: number;
+  citas_cumplen?: number;
+  citas_no_cumplen_dia?: number;
+  citas_no_cumplen_franja?: number;
+  citas_pct?: number | null;
 };
 
 type PaginacionGuias = { pagina: number; limite: number; total: number; hay_mas: boolean };
@@ -345,18 +352,28 @@ type FilaPendiente = {
   fecha_promesa: string | null;
   origen_limite: 'CITA' | 'PROMESA' | null;
   dias_vs_limite: number | null;
+  // (2026-12-21) Solo en la sección 'citas' (entregadas con cita): la entrega,
+  // la franja/hora con que se midió y el veredicto del cumplimiento.
+  fecha_entrega?: string | null;
+  franja_cita?: string | null;
+  hora_llegada?: string | null;
+  veredicto_cita?: 'cumplio' | 'no_dia' | 'no_franja' | null;
+  degradada?: boolean;
+  dias_vs_cita?: number | null;
 };
 
 type PendientesResponse = {
   success: boolean;
-  data?: { cliente: string; vencidas: FilaPendiente[]; pendientes: FilaPendiente[]; no_aplica: FilaPendiente[]; devoluciones?: FilaPendiente[]; generado: string };
+  data?: { cliente: string; vencidas: FilaPendiente[]; pendientes: FilaPendiente[]; no_aplica: FilaPendiente[]; devoluciones?: FilaPendiente[]; citas?: FilaPendiente[]; generado: string };
   detail?: string;
 };
 
 // (2026-11-10) Secciones de guías en curso de la pestaña Operación.
 // (2026-12-18) + 'devoluciones' (card ↩ de devoluciones totales); 'no_aplica'
 // sigue llegando del backend pero YA NO tiene card (pedido del área).
-type SeccionPend = 'vencidas' | 'pendientes' | 'no_aplica' | 'devoluciones';
+// (2026-12-21) + 'citas' (card 📅 Cumplimiento de citas — TODAS las
+// entregadas con cita del filtro, con veredicto).
+type SeccionPend = 'vencidas' | 'pendientes' | 'no_aplica' | 'devoluciones' | 'citas';
 
 // (2026-11-10, tarde) Columnas de las tablas de pendientes: TODAS ordenables
 // (clic encabezado asc → desc → orden del backend). `clave` alimenta
@@ -374,6 +391,26 @@ const COLUMNAS_PEND = (seccion: SeccionPend): { clave: string; etiqueta: string;
   { clave: 'estado', etiqueta: 'Estado' },
 ];
 
+// (2026-12-21) Columnas de la tabla de «Cumplimiento de citas»: TODAS las
+// entregadas con cita del filtro con su veredicto (con franja).
+const COLUMNAS_CITAS: { clave: string; etiqueta: string; title?: string }[] = [
+  { clave: 'guia', etiqueta: 'Guía' },
+  { clave: 'destinatario', etiqueta: 'Destinatario' },
+  { clave: 'ciudad', etiqueta: 'Ciudad' },
+  { clave: 'emision', etiqueta: 'F. Emisión' },
+  { clave: 'limite', etiqueta: 'Cita', title: 'Fecha de la cita con la que se juzgó (manual de /CitasEntrega o agendada)' },
+  { clave: 'entrega', etiqueta: 'F. Entrega' },
+  { clave: 'dias', etiqueta: 'Días vs cita', title: 'Días de la entrega menos la cita: 0 = el mismo día, >0 entregada después' },
+  { clave: 'franja', etiqueta: 'Franja', title: 'Franja horaria de la cita con que se midió (cita manual)' },
+  { clave: 'hora', etiqueta: 'H. llegada', title: 'Hora de llegada según el TMS, ya ajustada (−2 h de registro de entrega)' },
+  { clave: 'veredicto', etiqueta: 'Cumplió cita', title: 'Cumplió: a más tardar el día de la cita y dentro de su franja. Entregar ANTES de la cita cuenta como cumplida' },
+  { clave: 'estado', etiqueta: 'Estado' },
+];
+
+// (2026-12-21) Filas por página del modal de detalle de las cards de
+// Operación: render por lotes (la sección ya viene completa del fetch).
+const POR_PAGINA_PEND = 50;
+
 // Clave de orden de una fila (los ISO 'YYYY-MM-DD' ordenan bien como string).
 const valorOrdenPend = (p: FilaPendiente, campo: string): string | number => {
   switch (campo) {
@@ -383,6 +420,10 @@ const valorOrdenPend = (p: FilaPendiente, campo: string): string | number => {
     case 'emision': return p.fecha_emision || '';
     case 'limite': return p.fecha_cita_usada || p.fecha_promesa || '';
     case 'dias': return p.dias_vs_limite ?? -1e9; // sin límite evaluable al final en desc
+    case 'entrega': return p.fecha_entrega || '';
+    case 'franja': return p.franja_cita || '';
+    case 'hora': return p.hora_llegada || '';
+    case 'veredicto': return p.veredicto_cita === 'no_dia' ? 2 : p.veredicto_cita === 'no_franja' ? 1 : 0; // cumplió primero
     default: return (p.estado || '').toLowerCase();
   }
 };
@@ -671,6 +712,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
         pendientes: j.data.pendientes || [],
         no_aplica: j.data.no_aplica || [],
         devoluciones: j.data.devoluciones || [],
+        citas: j.data.citas || [],
       });
       setFirmaPendCargados(firmaFiltrosGuias());
     } catch (err) {
@@ -692,8 +734,12 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   // (2026-11-10, tarde) UX de las tablas de pendientes: orden por columna
   // (asc → desc → orden del backend: clic cicla; 3º clic vuelve al de
   // origen) y buscador por guía/destinatario/ciudad. Estado POR TABLA.
-  const [ordenPend, setOrdenPend] = useState<Record<SeccionPend, { campo: string; asc: boolean } | null>>({ vencidas: null, pendientes: null, no_aplica: null, devoluciones: null });
-  const [filtroPend, setFiltroPend] = useState<Record<SeccionPend, string>>({ vencidas: '', pendientes: '', no_aplica: '', devoluciones: '' });
+  const [ordenPend, setOrdenPend] = useState<Record<SeccionPend, { campo: string; asc: boolean } | null>>({ vencidas: null, pendientes: null, no_aplica: null, devoluciones: null, citas: null });
+  const [filtroPend, setFiltroPend] = useState<Record<SeccionPend, string>>({ vencidas: '', pendientes: '', no_aplica: '', devoluciones: '', citas: '' });
+  // (2026-12-21) Página del modal de cada sección: el detalle vive en un modal
+  // a pantalla completa con PAGINACIÓN client-side (evita renderizar miles de
+  // filas de golpe — el fetch ya trae la sección completa y cacheada).
+  const [paginaPend, setPaginaPend] = useState<Record<SeccionPend, number>>({ vencidas: 1, pendientes: 1, no_aplica: 1, devoluciones: 1, citas: 1 });
 
   const alternarOrdenPend = (seccion: SeccionPend, campo: string) =>
     setOrdenPend(prev => {
@@ -705,13 +751,15 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
       return { ...prev, [seccion]: { campo, asc: true } };
     });
 
-  // Clic en una card de la pestaña Operación: abre/cierra SU tabla (una a la
-  // vez). El fetch lo dispara el efecto de abajo si no hay datos (o quedaron
-  // viejos por cambio de filtros). Telemetría: SOLO al abrir (fuera del
-  // updater — StrictMode doble-invoca los updaters en dev).
+  // (2026-12-21) Clic en una card de la pestaña Operación: abre/cierra SU
+  // detalle en un MODAL a pantalla completa (una a la vez). El fetch lo
+  // dispara el efecto de abajo si no hay datos (o quedaron viejos por cambio
+  // de filtros). Telemetría: SOLO al abrir (fuera del updater — StrictMode
+  // doble-invoca los updaters en dev).
   const alternarTablaPend = (seccion: SeccionPend) => {
     if (tablaPendAbierta !== seccion) track('pendientes', { seccion });
     setTablaPendAbierta(prev => (prev === seccion ? null : seccion));
+    setPaginaPend(prev => ({ ...prev, [seccion]: 1 }));
   };
   // Celda de la fecha límite (la CITA usada si hay; si no, la promesa).
   const celdaLimite = (p: FilaPendiente) => {
@@ -723,6 +771,18 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
         {p.origen_limite === 'CITA' && <span className="DC-guiaOrigPromesa DC-guiaOrigPromesaCita"> cita</span>}
       </span>
     );
+  };
+
+  // (2026-12-21) Chip del veredicto de cumplimiento de la cita (sección
+  // 'citas' de la pestaña Operación). El veredicto lo calcula el BACKEND
+  // (mismos flags del % de la card) — aquí solo se pinta.
+  const celdaVeredictoCita = (p: FilaPendiente) => {
+    const degradada = p.degradada ? ' · Sin franja u hora de llegada conocidas: juzgada solo por día' : '';
+    if (p.veredicto_cita === 'no_dia')
+      return <span className="DC-chipCita DC-chipCitaNoDia" title={`Entregada DESPUÉS del día de la cita.${degradada}`}>No cumplió (día)</span>;
+    if (p.veredicto_cita === 'no_franja')
+      return <span className="DC-chipCita DC-chipCitaNoFranja" title={`Entregada el día de la cita pero después del cierre de su franja (hora de llegada ya ajustada −2 h).${degradada}`}>No cumplió (franja)</span>;
+    return <span className="DC-chipCita DC-chipCitaOk" title={`Entregada a más tardar el día de la cita y dentro de su franja (entregar antes de la cita también cumple).${degradada}`}>Cumplió</span>;
   };
 
   // Paginación de la tabla (la 1ª página viaja en /guias; el resto en /filas).
@@ -955,6 +1015,15 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modoExterno, pestanaPortal, tablaPendAbierta, filtrosAplicados, grupoAplicado, destAplicado, tipoServAplicado]);
 
+  // (2026-12-21) El modal del detalle de las cards de Operación se cierra con
+  // Escape (además del ✕ y el clic en el fondo), como los demás modales.
+  useEffect(() => {
+    if (!tablaPendAbierta) return;
+    const fn = (e: KeyboardEvent) => { if (e.key === 'Escape') setTablaPendAbierta(null); };
+    window.addEventListener('keydown', fn);
+    return () => window.removeEventListener('keydown', fn);
+  }, [tablaPendAbierta]);
+
   // (2026-11-10, tarde) Excel de una sección de pendientes: TODAS las guías
   // de esa sección con los filtros del dashboard aplicados (el buscador de la
   // tabla NO filtra el export — es solo ayuda visual). SheetJS dinámico.
@@ -962,20 +1031,38 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
     const filas = pendientesOp?.[seccion] ?? [];
     if (!filas.length) return;
     track('export_excel', { origen: 'pendientes', seccion });
-    const datos = filas.map(p => ({
-      'Guía': p.guia,
-      'Cliente': p.nombre_cliente || '',
-      'Tipo Servicio': p.tipo_servicio || '',
-      'F. Emisión': formatearFechaExcel(p.fecha_emision),
-      'Destinatario': p.destinatario || '',
-      'Ciudad': p.ciudad_destino || '',
-      'Cita usada': formatearFechaExcel(p.fecha_cita_usada),
-      'F. Cita TMS': p.fecha_cita_tms || '',
-      'F. Promesa': formatearFechaExcel(p.fecha_promesa),
-      'Origen límite': p.origen_limite || '',
-      'Días vs límite': p.dias_vs_limite ?? '',
-      'Estado': p.estado || '',
-    }));
+    // (2026-12-21) La sección «citas» lleva la entrega con su franja, hora de
+    // llegada y el veredicto del cumplimiento (el mismo % de la card).
+    const datos = seccion === 'citas'
+      ? filas.map(p => ({
+          'Guía': p.guia,
+          'Cliente': p.nombre_cliente || '',
+          'Tipo Servicio': p.tipo_servicio || '',
+          'F. Emisión': formatearFechaExcel(p.fecha_emision),
+          'Destinatario': p.destinatario || '',
+          'Ciudad': p.ciudad_destino || '',
+          'Cita usada': formatearFechaExcel(p.fecha_cita_usada),
+          'F. Entrega': formatearFechaExcel(p.fecha_entrega ?? null),
+          'Días vs cita': p.dias_vs_cita ?? '',
+          'Franja': p.franja_cita || '',
+          'H. llegada': p.hora_llegada || '',
+          'Cumplió cita': p.veredicto_cita === 'cumplio' ? 'SÍ' : p.veredicto_cita === 'no_franja' ? 'NO (fuera de franja)' : 'NO (día)',
+          'Estado': p.estado || '',
+        }))
+      : filas.map(p => ({
+          'Guía': p.guia,
+          'Cliente': p.nombre_cliente || '',
+          'Tipo Servicio': p.tipo_servicio || '',
+          'F. Emisión': formatearFechaExcel(p.fecha_emision),
+          'Destinatario': p.destinatario || '',
+          'Ciudad': p.ciudad_destino || '',
+          'Cita usada': formatearFechaExcel(p.fecha_cita_usada),
+          'F. Cita TMS': p.fecha_cita_tms || '',
+          'F. Promesa': formatearFechaExcel(p.fecha_promesa),
+          'Origen límite': p.origen_limite || '',
+          'Días vs límite': p.dias_vs_limite ?? '',
+          'Estado': p.estado || '',
+        }));
     const XLSX = await import('xlsx');
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.json_to_sheet(datos);
@@ -983,7 +1070,11 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
       { wch: 13 }, { wch: 20 }, { wch: 18 }, { wch: 12 }, { wch: 28 }, { wch: 20 },
       { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 18 },
     ];
-    const nombreSeccion = seccion === 'vencidas' ? 'vencidas' : seccion === 'pendientes' ? 'en-curso' : 'no-aplica';
+    const nombreSeccion = seccion === 'vencidas' ? 'vencidas'
+      : seccion === 'pendientes' ? 'en-curso'
+      : seccion === 'devoluciones' ? 'devoluciones-totales'
+      : seccion === 'citas' ? 'cumplimiento-citas'
+      : 'no-aplica';
     XLSX.utils.book_append_sheet(wb, ws, 'Guías');
     XLSX.writeFile(wb, `${nombreSeccion}_${clienteId}_${format(new Date(), 'yyyy-MM-dd')}.xlsx`);
   };
@@ -3935,13 +4026,19 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                 consulta con la carga de la página). */}
             {modoExterno && pestanaPortal === 'operacion' && (() => {
               return (
-                <div className="DC-opStats">
+                /* (2026-12-21) DOS grupos de cards: las informativas (sin
+                   clic, filo neutro) y las de SEGUIMIENTO (clicables, filo
+                   verde + flecha) — cada grupo con SU fila y caption. */
+                <div className="DC-opGrupos">
+                <section className="DC-opGrupo">
+                  <p className="DC-opGrupoTitulo">Actividad del período</p>
+                  <div className="DC-opStats">
                   {([
                     { icono: '📦', etiqueta: 'Pedidos entregados', valor: resumenGuias?.entregadas },
                     { icono: '👥', etiqueta: 'Destinatarios atendidos', valor: resumenGuias?.destinatarios_atendidos },
                     { icono: '📍', etiqueta: 'Ciudades atendidas', valor: resumenGuias?.ciudades_atendidas },
                   ] as const).map(c => (
-                    <div key={c.etiqueta} className="DC-opStat">
+                    <div key={c.etiqueta} className="DC-opStat DC-opStatInfo">
                       <span className="DC-opStatIcono" aria-hidden="true">{c.icono}</span>
                       <span className={`DC-opStatValor ${cargandoGuias ? 'DC-opStatShimmer' : ''}`}>
                         {cargandoGuias ? '' : formatearEntero(c.valor ?? 0)}
@@ -3949,6 +4046,13 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                       <span className="DC-opStatLabel">{c.etiqueta}</span>
                     </div>
                   ))}
+                  </div>
+                </section>
+                <section className="DC-opGrupo">
+                  <p className="DC-opGrupoTitulo">
+                    Seguimiento <span className="DC-opGrupoNota">clic en una card para ver su detalle</span>
+                  </p>
+                  <div className="DC-opStats">
                   {/* (2026-12-18) La card «No aplica» se QUITÓ a pedido del
                       área; entra «Devoluciones totales» (contador gratis del
                       resumen ot_devolucion_total). */}
@@ -3974,6 +4078,35 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                       </span>
                     </button>
                   ))}
+                  {/* (2026-12-21) Card «Cumplimiento de citas»: % CON FRANJA de
+                      las entregadas con cita del filtro. Solo se renderiza si
+                      el backend envía el contador (degradación: backend
+                      primero). El veredicto de la tabla lo calcula el backend. */}
+                  {resumenGuias && resumenGuias.citas_total != null && (
+                    <button
+                      type="button"
+                      className={`DC-opStat DC-opStatBtn ${tablaPendAbierta === 'citas' ? 'DC-opStatBtnActiva' : ''}`}
+                      onClick={() => alternarTablaPend('citas')}
+                      aria-expanded={tablaPendAbierta === 'citas'}
+                      title={`${tablaPendAbierta === 'citas' ? 'Cerrar la tabla' : 'Ver el detalle en tabla (con export a Excel)'} — % de guías entregadas con cita que cumplieron el día de la cita Y su franja horaria`}
+                    >
+                      <span className="DC-opStatIcono" aria-hidden="true">📅</span>
+                      <span
+                        className={`DC-opStatValor ${cargandoGuias ? 'DC-opStatShimmer' : ''}`}
+                        style={cargandoGuias || resumenGuias.citas_pct == null ? undefined : { color: colorOTTexto(resumenGuias.citas_pct) }}
+                      >
+                        {cargandoGuias ? '' : pctCampoTxt(resumenGuias.citas_pct ?? null)}
+                      </span>
+                      <span className="DC-opStatSub">
+                        {resumenGuias.citas_cumplen ?? 0} de {resumenGuias.citas_total} guías
+                      </span>
+                      <span className="DC-opStatLabel">
+                        Cumplimiento de citas <span className="DC-opStatAccion" aria-hidden="true">{tablaPendAbierta === 'citas' ? '▲' : '▾'}</span>
+                      </span>
+                    </button>
+                  )}
+                  </div>
+                </section>
                 </div>
               );
             })()}
@@ -3987,8 +4120,9 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
             {modoExterno && pestanaPortal === 'operacion' && tablaPendAbierta && (() => {
               const seccion = tablaPendAbierta;
               const esVencidas = seccion === 'vencidas';
+              const esCitas = seccion === 'citas';
               const filas = pendientesOp?.[seccion] ?? [];
-              const columnas = COLUMNAS_PEND(seccion);
+              const columnas = esCitas ? COLUMNAS_CITAS : COLUMNAS_PEND(seccion);
               const q = filtroPend[seccion].trim().toLowerCase();
               const ord = ordenPend[seccion];
               const filtradas = q
@@ -4006,26 +4140,55 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                     return ord.asc ? cmp : -cmp;
                   })
                 : filtradas;
+              /* (2026-12-21) Paginación client-side del modal: render de a
+                 POR_PAGINA_PEND filas. La página se acota al total vigente
+                 (el buscador puede encogerlo). */
+              const totalPaginas = Math.max(1, Math.ceil(visibles.length / POR_PAGINA_PEND));
+              const pagina = Math.min(Math.max(1, paginaPend[seccion]), totalPaginas);
+              const inicio = (pagina - 1) * POR_PAGINA_PEND;
+              const filasPagina = visibles.slice(inicio, inicio + POR_PAGINA_PEND);
+              // Ventana de páginas numeradas alrededor de la actual (con …).
+              const paginasBoton: (number | '…')[] = [];
+              for (let i = 1; i <= totalPaginas; i++) {
+                if (i === 1 || i === totalPaginas || Math.abs(i - pagina) <= 1) {
+                  paginasBoton.push(i);
+                } else if (paginasBoton[paginasBoton.length - 1] !== '…') {
+                  paginasBoton.push('…');
+                }
+              }
               const titulos: Record<SeccionPend, string> = {
                 vencidas: '🔴 Pendientes vencidas',
                 pendientes: '🕒 Pendientes en curso',
                 no_aplica: '⚪ No aplica',
                 devoluciones: '↩ Devoluciones totales',
+                citas: '📅 Cumplimiento de citas',
               };
               const subs: Record<SeccionPend, string> = {
                 vencidas: 'En curso que ya pasaron su cita o fecha promesa sin entrega — de la más atrasada a la menos',
                 pendientes: 'En curso aún dentro de su cita o fecha promesa — la que vence primero arriba',
                 no_aplica: 'Sin cita ni fecha promesa evaluable — fuera del % OT — la más reciente primero',
                 devoluciones: 'La carga volvió completa al remitente (novedad DEVOLUCIÓN TOTAL) — cuentan como cumplidas en el % OT; la más reciente primero',
+                citas: 'Guías entregadas con cita del período — cumplió quien entregó a más tardar el día de la cita Y dentro de su franja (entregar antes de la cita también cumple; sin franja u hora de llegada se juzga solo por día)',
               };
               const vacios: Record<SeccionPend, string> = {
                 vencidas: 'No hay guías pendientes vencidas',
                 pendientes: 'No hay guías en curso pendientes',
                 no_aplica: 'No hay guías sin promesa evaluable',
                 devoluciones: 'No hay devoluciones totales en el período',
+                citas: 'No hay guías entregadas con cita en el período',
               };
               return (
-                <div className="IG-graficoContainer DC-opCard DC-pendCard">
+                /* (2026-12-21) El detalle vive en un MODAL a pantalla completa:
+                   cierre con ✕, clic en el fondo o Escape; misma animación de
+                   entrada que los demás modales (DC-modalEntra). */
+                <div className="DC-modalFondo DC-modalPendFondo" onClick={() => setTablaPendAbierta(null)}>
+                  <div
+                    className="DC-modalCard DC-modalPendCard"
+                    onClick={e => e.stopPropagation()}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={titulos[seccion]}
+                  >
                   <div className="IG-graficoHeader">
                     <div className="IG-graficoTituloWrap">
                       <h2 className="IG-graficoTitulo">
@@ -4047,7 +4210,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                       >
                         <span className="DC-iconoExcel" aria-hidden="true">X</span> Excel
                       </button>
-                      <button className="DC-detalleDiaCerrar" onClick={() => setTablaPendAbierta(null)} title="Cerrar la tabla">
+                      <button className="DC-detalleDiaCerrar" onClick={() => setTablaPendAbierta(null)} title="Cerrar (Escape)">
                         ✕
                       </button>
                     </div>
@@ -4061,13 +4224,20 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                           type="text"
                           placeholder="Buscar guía, destinatario o ciudad…"
                           value={filtroPend[seccion]}
-                          onChange={e => setFiltroPend(prev => ({ ...prev, [seccion]: e.target.value }))}
+                          onChange={e => {
+                            const v = e.target.value;
+                            setFiltroPend(prev => ({ ...prev, [seccion]: v }));
+                            setPaginaPend(prev => ({ ...prev, [seccion]: 1 }));
+                          }}
                         />
                         {filtroPend[seccion] && (
                           <button
                             type="button"
                             className="DC-pendBuscarLimpiar"
-                            onClick={() => setFiltroPend(prev => ({ ...prev, [seccion]: '' }))}
+                            onClick={() => {
+                              setFiltroPend(prev => ({ ...prev, [seccion]: '' }));
+                              setPaginaPend(prev => ({ ...prev, [seccion]: 1 }));
+                            }}
                             title="Limpiar la búsqueda"
                           >✕</button>
                         )}
@@ -4083,7 +4253,8 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                   ) : visibles.length === 0 ? (
                     <div className="IG-sinDatos"><p>Sin resultados para «{filtroPend[seccion].trim()}»</p></div>
                   ) : (
-                    <div className="DC-detalleDiaTabla DC-pendTabla">
+                    <>
+                    <div className="DC-detalleDiaTabla DC-pendTabla DC-pendTablaModal">
                       <table className="IG-tabla">
                         <thead>
                           <tr>
@@ -4094,7 +4265,10 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                                   <button
                                     type="button"
                                     className={`DC-pendOrd ${activo ? 'DC-pendOrdActivo' : ''}`}
-                                    onClick={() => alternarOrdenPend(seccion, c.clave)}
+                                    onClick={() => {
+                                      alternarOrdenPend(seccion, c.clave);
+                                      setPaginaPend(prev => ({ ...prev, [seccion]: 1 }));
+                                    }}
                                     title={`Ordenar por ${c.etiqueta}${activo ? (ord!.asc ? ' (ascendente)' : ' (descendente)') : ''}`}
                                   >
                                     {c.etiqueta}
@@ -4108,14 +4282,26 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                           </tr>
                         </thead>
                         <tbody>
-                          {visibles.map(p => (
+                          {filasPagina.map(p => (
                             <tr key={p.guia}>
                               <td className="DC-guiaCeldaNum">{celdaGuiaTraza(p.guia)}</td>
                               <td className="DC-guiaCeldaDest">{p.destinatario ?? '—'}</td>
                               <td className="DC-guiaCeldaDest">{p.ciudad_destino || '—'}</td>
                               <td>{p.fecha_emision ? formatearFecha(p.fecha_emision).replaceAll('-', '/') : '—'}</td>
                               <td>{celdaLimite(p)}</td>
-                              {seccion !== 'no_aplica' && <td>{celdaDiasLimite(p, esVencidas)}</td>}
+                              {esCitas ? (
+                                /* (2026-12-21) Sección «citas»: la entrega con
+                                   su franja, hora de llegada y VEREDICTO. */
+                                <>
+                                  <td>{p.fecha_entrega ? formatearFecha(p.fecha_entrega).replaceAll('-', '/') : '—'}</td>
+                                  <td className="DC-guiaCeldaNum">{p.dias_vs_cita == null ? '—' : p.dias_vs_cita}</td>
+                                  <td className="DC-guiaCeldaNum">{p.franja_cita || '—'}</td>
+                                  <td className="DC-guiaCeldaNum">{p.hora_llegada || '—'}</td>
+                                  <td>{celdaVeredictoCita(p)}</td>
+                                </>
+                              ) : (
+                                seccion !== 'no_aplica' && <td>{celdaDiasLimite(p, esVencidas)}</td>
+                              )}
                               <td>
                                 {p.estado
                                   ? <span className={`DC-guiaChip ${claseChipEstado(p.estado)}`}>{p.estado}</span>
@@ -4126,7 +4312,43 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                         </tbody>
                       </table>
                     </div>
+                    {/* (2026-12-21) Paginación del modal: ‹ páginas › +
+                        «Mostrando X–Y de Z» (client-side). */}
+                    <div className="DC-pendPag">
+                      <span className="DC-pendPagInfo">
+                        Mostrando {formatearEntero(inicio + 1)}–{formatearEntero(Math.min(inicio + POR_PAGINA_PEND, visibles.length))} de {formatearEntero(visibles.length)}
+                      </span>
+                      <div className="DC-pendPagBotones">
+                        <button
+                          type="button"
+                          className="DC-pendPagBtn"
+                          disabled={pagina <= 1}
+                          onClick={() => setPaginaPend(prev => ({ ...prev, [seccion]: pagina - 1 }))}
+                          title="Página anterior"
+                        >‹</button>
+                        {paginasBoton.map((n, i) => n === '…' ? (
+                          <span key={`sep${i}`} className="DC-pendPagSep">…</span>
+                        ) : (
+                          <button
+                            key={n}
+                            type="button"
+                            className={`DC-pendPagBtn ${n === pagina ? 'DC-pendPagBtnAct' : ''}`}
+                            onClick={() => setPaginaPend(prev => ({ ...prev, [seccion]: n }))}
+                            aria-current={n === pagina ? 'page' : undefined}
+                          >{n}</button>
+                        ))}
+                        <button
+                          type="button"
+                          className="DC-pendPagBtn"
+                          disabled={pagina >= totalPaginas}
+                          onClick={() => setPaginaPend(prev => ({ ...prev, [seccion]: pagina + 1 }))}
+                          title="Página siguiente"
+                        >›</button>
+                      </div>
+                    </div>
+                  </>
                   )}
+                  </div>
                 </div>
               );
             })()}
@@ -5159,8 +5381,8 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                                       <th title="Hora de llegada del vehículo (columna « Hora  Llegada » del informe TMS)">H. llegada</th>
                                       <th title="Fecha límite: la de CITA si es válida; si no, emisión + promesa del destino (días hábiles)">F. Promesa</th>
                                       <th title="Franja horaria de la cita manual con la que SE JUZGÓ (gabela de 3h ya aplicada si inicio = fin); vacío si la cita no tiene franja">Franja cita</th>
-                                      <th title="Días hábiles transcurridos (sin sáb/dom/festivos)">Días háb.</th>
-                                      <th title="Días ORIGINALES del destino con que se armó la fecha de promesa (informativo: cuando gana la cita, la promesa se sobreescribe pero este valor conserva los días base)">Días base de promesa</th>
+                                      {/* (2026-12-21) «Días háb.» fuera a pedido del área. */}
+                                      <th title="Días ORIGINALES del destino con que se armó la fecha de promesa (informativo: cuando gana la cita, la promesa se sobreescribe pero este valor conserva los días base)">Lead time</th>
                                       <th title="1 = entregada dentro de la fecha promesa; 0 = tarde; 🕒 = en curso (pendiente, no cuenta en el % OT); — = no evaluable">OT</th>
                                     </tr>
                                   </thead>
@@ -5201,7 +5423,6 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                                             : '—'}
                                         </td>
                                         <td className="DC-guiaCeldaNum">{f.franja_cita ?? '—'}</td>
-                                        <td className="DC-guiaCeldaNum">{f.dias_habiles ?? '—'}</td>
                                         <td className="DC-guiaCeldaNum">{f.dias_promesa ?? '—'}</td>
                                         <td>{chipOTFila(f)}</td>
                                       </tr>
@@ -5510,8 +5731,8 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                               <th title="Hora de llegada del vehículo (columna « Hora  Llegada » del informe TMS)">H. llegada</th>
                               <th title="Fecha límite: la de CITA si es válida; si no, emisión + promesa del destino (días hábiles)">F. Promesa</th>
                               <th title="Franja horaria de la cita manual con la que SE JUZGÓ (gabela de 3h ya aplicada si inicio = fin)">Franja cita</th>
-                              <th title="Días hábiles transcurridos (sin sáb/dom/festivos)">Días háb.</th>
-                              <th title="Días ORIGINALES del destino con que se armó la fecha de promesa">Días base de promesa</th>
+                              {/* (2026-12-21) «Días háb.» fuera a pedido del área. */}
+                              <th title="Días ORIGINALES del destino con que se armó la fecha de promesa">Lead time</th>
                               <th title="1 = entregada dentro de la fecha promesa; 0 = tarde; 🕒 = en curso; — = no evaluable">OT</th>
                             </tr>
                           </thead>
@@ -5546,7 +5767,6 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                                     : '—'}
                                 </td>
                                 <td className="DC-guiaCeldaNum">{f.franja_cita ?? '—'}</td>
-                                <td className="DC-guiaCeldaNum">{f.dias_habiles ?? '—'}</td>
                                 <td className="DC-guiaCeldaNum">{f.dias_promesa ?? '—'}</td>
                                 <td>{chipOTFila(f)}</td>
                               </tr>
