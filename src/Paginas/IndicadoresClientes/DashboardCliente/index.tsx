@@ -4357,19 +4357,19 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                             chipA = ot.ot_acido_vencida ? '🕒 Pendiente (vencida)' : '🕒 Pendiente';
                             claseA = 'DC-opChipOTPend';
                             detalleA = fechaTarifa
-                              ? `Promesa de tarifa ${fmt(fechaTarifa)}${ot.ot_acido_vencida ? ' ya venció' : ' aún no vence'} — fuera del % mientras esté en curso`
+                              ? `Promesa ${fmt(fechaTarifa)}${ot.ot_acido_vencida ? ' ya venció' : ' aún no vence'} — fuera del % mientras esté en curso`
                               : 'En curso — fuera del % OT';
                           } else if (ot.no_cumplio_cita) {
                             chipA = '⏰ Fuera de tiempo'; claseA = 'DC-opChipOTNoCita';
                             detalleA = `Llegó ${ot.hora_llegada || '—'} tras el cierre de la franja${ot.franja_cita ? ` (${ot.franja_cita})` : ''} — incumplimiento en el ácido`;
                           } else if (ot.ot_acido === 1) {
                             chipA = '✔ Cumplió'; claseA = 'DC-opChipOTOk';
-                            detalleA = `Entrega ${fmt(ot.fecha_entrega)} ≤ promesa de tarifa ${fmt(fechaTarifa || '')}`;
+                            detalleA = `Entrega ${fmt(ot.fecha_entrega)} ≤ promesa ${fmt(fechaTarifa || '')}`;
                           } else if (ot.ot_acido === 0) {
                             chipA = '✘ No cumplió'; claseA = 'DC-opChipOTNo';
-                            detalleA = `Entrega ${fmt(ot.fecha_entrega)} > promesa de tarifa ${fmt(fechaTarifa || '')}`;
+                            detalleA = `Entrega ${fmt(ot.fecha_entrega)} > promesa ${fmt(fechaTarifa || '')}`;
                           } else if (ot.entregada) {
-                            detalleA = 'Entregada sin promesa de tarifa evaluable';
+                            detalleA = 'Entregada sin promesa evaluable';
                           } else {
                             detalleA = 'En curso sin promesa evaluable';
                           }
@@ -4418,11 +4418,11 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                                 {tieneAcido && (
                                   <div
                                     className={`DC-opOTCard DC-opOTCard--${variante(claseA)}`}
-                                    title={`OT ácido — ${detalleA}\n(Promesa de tarifa: fecha original del destino según la tabla de tiempos — emisión + días hábiles; el ácido ignora la cita y juzga contra esta fecha)`}
+                                    title={`OT ácido — ${detalleA}\n(Promesa: fecha original del destino según la tabla de tiempos — emisión + días hábiles; el ácido ignora la cita y juzga contra esta fecha)`}
                                   >
                                     <span className="DC-opOTCardLbl">OT ácido</span>
                                     <span className="DC-opOTCardVal">{corto(chipA)}</span>
-                                    <span className="DC-opOTCardRef">{fechaTarifa ? `juzgado por promesa de tarifa ${fmt(fechaTarifa)}` : 'sin promesa de tarifa'}</span>
+                                    <span className="DC-opOTCardRef">{fechaTarifa ? `juzgado por promesa ${fmt(fechaTarifa)}` : 'sin promesa evaluable'}</span>
                                   </div>
                                 )}
                               </div>
