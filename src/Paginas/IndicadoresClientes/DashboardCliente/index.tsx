@@ -402,7 +402,7 @@ const COLUMNAS_CITAS: { clave: string; etiqueta: string; title?: string }[] = [
   { clave: 'entrega', etiqueta: 'F. Entrega' },
   { clave: 'dias', etiqueta: 'Días vs cita', title: 'Días de la entrega menos la cita: 0 = el mismo día, >0 entregada después' },
   { clave: 'franja', etiqueta: 'Franja', title: 'Franja horaria de la cita con que se midió (cita manual)' },
-  { clave: 'hora', etiqueta: 'H. llegada', title: 'Hora de llegada según el TMS, ya ajustada (−2 h de registro de entrega)' },
+  { clave: 'hora', etiqueta: 'H. llegada', title: 'Hora de llegada según el TMS, ya ajustada (−1 h de registro de entrega)' },
   { clave: 'veredicto', etiqueta: 'Cumplió cita', title: 'Cumplió: a más tardar el día de la cita y dentro de su franja. Entregar ANTES de la cita cuenta como cumplida' },
   { clave: 'estado', etiqueta: 'Estado' },
 ];
@@ -781,7 +781,7 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
     if (p.veredicto_cita === 'no_dia')
       return <span className="DC-chipCita DC-chipCitaNoDia" title={`Entregada DESPUÉS del día de la cita.${degradada}`}>No cumplió (día)</span>;
     if (p.veredicto_cita === 'no_franja')
-      return <span className="DC-chipCita DC-chipCitaNoFranja" title={`Entregada el día de la cita pero después del cierre de su franja (hora de llegada ya ajustada −2 h).${degradada}`}>No cumplió (franja)</span>;
+      return <span className="DC-chipCita DC-chipCitaNoFranja" title={`Entregada el día de la cita pero después del cierre de su franja (hora de llegada ya ajustada −1 h).${degradada}`}>No cumplió (franja)</span>;
     return <span className="DC-chipCita DC-chipCitaOk" title={`Entregada a más tardar el día de la cita y dentro de su franja (entregar antes de la cita también cumple).${degradada}`}>Cumplió</span>;
   };
 
@@ -1158,6 +1158,28 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
     const data: FilasGuiasResponse = await response.json();
     if (!data.success || !data.data) throw new Error(data.error || 'Error desconocido');
     return { filas: data.data.filas || [], paginacion: data.data.paginacion };
+  };
+
+  // (2026-12-23) El año Kabi ya SUPERÓ el LIMITE_EXPORT del backend (30.000:
+  // 2026 cerró en ~37,4k guías): traer TODO el alcance del filtro paginando
+  // /guias/filas (30k por página) hasta agotar paginacion.total. Antes los
+  // exports y los detalles traían UNA página y las guías más viejas (ene-feb)
+  // se caían en silencio — el backend ordena por fecha_emision DESC, el
+  // recorte se comía el inicio del año. Tope de seguridad 20 páginas.
+  const obtenerFilasGuiasTodas = async (extra?: URLSearchParams): Promise<FilaGuia[]> => {
+    const filas: FilaGuia[] = [];
+    let pagina = 1;
+    let hayMas = true;
+    while (hayMas && pagina <= 20) {
+      const params = new URLSearchParams(extra);
+      params.set('pagina', String(pagina));
+      params.set('limite', '30000');
+      const { filas: lote, paginacion } = await obtenerFilasGuias(params);
+      filas.push(...lote);
+      hayMas = paginacion.hay_mas;
+      pagina += 1;
+    }
+    return filas;
   };
 
   // «Cargar más»: página siguiente de la tabla, append al final.
@@ -2623,6 +2645,12 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
   // = el criterio EXACTO con el que bucketa el gráfico On Time (FECHA DE
   // EMISIÓN, desde 2026-10-29) — filtrando el Excel por esta columna se
   // replica la altura de las barras.
+  // (2026-12-23) En los Excel el origen TARIFA se rotula «LEAD TIME» a pedido
+  // del área: la promesa armada con los días de la tabla de tiempos es el
+  // lead time del destino — «tarifa» no es el nombre del concepto.
+  const origenPromesaTxt = (o?: string | null): string =>
+    o === 'TARIFA' ? 'LEAD TIME' : (o ?? '');
+
   const filaGuiaAExport = (f: FilaGuia) => ({
     'Cliente': etiquetaClienteTMS(f),
     'Guía': f.guia,
@@ -2639,7 +2667,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
     'F. Emisión': f.fecha_emision ? formatearFechaExcel(f.fecha_emision) : '',
     'F. Entrega': f.fecha_entrega ? formatearFechaExcel(f.fecha_entrega) : '',
     'F. Promesa': f.fecha_promesa ? formatearFechaExcel(f.fecha_promesa) : '',
-    'Origen Promesa': f.origen_promesa ?? '',
+    'Origen Promesa': origenPromesaTxt(f.origen_promesa),
     'Días Hábiles': f.dias_habiles ?? '',
     'OT': f.ot ?? '',
     'F. Digitalización': f.fecha_digitalizacion ? formatearFechaExcel(f.fecha_digitalizacion) : '',
@@ -2751,16 +2779,17 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
 
   // Export Excel (.xlsx) del informe — SheetJS, mismo patrón que el Export de
   // Tarifas. Exporta el RANGO COMPLETO del alcance visible (período o
-  // trazabilidad activa), no solo las filas cargadas en pantalla: un único
-  // fetch a /guias/filas con limite=30000 (un año Kabi ≈ 29k). Fechas ya en
+  // trazabilidad activa), no solo las filas cargadas en pantalla: fetch
+  // PAGINADO a /guias/filas hasta el total (2026-12-23: un año Kabi ya supera
+  // los 30k del límite de export del backend). Fechas ya en
   // DD-MM-AAAA (formatearFecha) para que Excel-ES las lea.
   const exportarGuiasExcel = async () => {
     track('export_excel', { origen: 'guias' });
     setCargandoMasGuias(true);
     try {
-      const extra = new URLSearchParams({ pagina: '1', limite: '30000' });
+      const extra = new URLSearchParams();
       if (trazaActiva) extra.set('q', trazaActiva);
-      const { filas } = await obtenerFilasGuias(extra);
+      const filas = await obtenerFilasGuiasTodas(extra);
       const datos = filas.map(filaGuiaAExport);
 
       const XLSX = await import('xlsx');
@@ -2872,7 +2901,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
     if (diaCacheOT === claveCache) return;
     setCargandoDetalleOT(true);
     try {
-      const { filas } = await obtenerFilasGuias(new URLSearchParams({ pagina: '1', limite: '30000' }));
+      const filas = await obtenerFilasGuiasTodas();
       setFilasDiaOT(filas.filter(f => (
         campoEf === 'promesa'
           ? (f.fecha_promesa || '') === dia
@@ -2892,8 +2921,9 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
   // los CLIENTES asociados a ese destinatario (Kabi vs FK Servicio Técnico)
   // dentro de los filtros vigentes (incluido el zoom de día); clic en un
   // cliente → tabla con SUS entregas. La base se consulta UNA vez por firma de
-  // filtros (patrón de diaCacheOT: /guias/filas limite=30000 + recorte y
-  // agregación client-side con segmentoDeFila — mismo criterio del % OT).
+  // filtros (patrón de diaCacheOT: /guias/filas PAGINADO hasta el total +
+  // recorte y agregación client-side con segmentoDeFila — mismo criterio del
+  // % OT).
   const [destModal, setDestModal] = useState<string | null>(null);
   const [destModalCliente, setDestModalCliente] = useState<string | null>(null);
   const [filasDestModal, setFilasDestModal] = useState<FilaGuia[]>([]);
@@ -2913,7 +2943,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
     if (destModalFirma === firma && filasDestModal.length > 0) return; // cache fresca
     setCargandoDestModal(true);
     try {
-      const { filas } = await obtenerFilasGuias(new URLSearchParams({ pagina: '1', limite: '30000' }));
+      const filas = await obtenerFilasGuiasTodas();
       let base = filas.filter(f => (f.destinatario || '') === destinatario);
       if (diaOT) {
         base = base.filter(f => (
@@ -3200,7 +3230,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
       // ② Hoja «Guías»: base del filtro vigente, recortada al día del zoom y
       // a los segmentos de la leyenda (client-side: la API no conoce día ni
       // segmentos). Lleva ADELANTE el detalle del cálculo del OT (filaOTExcel).
-      const { filas } = await obtenerFilasGuias(new URLSearchParams({ pagina: '1', limite: '30000' }));
+      const filas = await obtenerFilasGuiasTodas();
       let filasHoja = filas;
       // (2026-12-19) El día del zoom puede ser de EMISIÓN o de PROMESA (el
       // gemelo también tiene zoom): el recorte sigue el origen del día.
