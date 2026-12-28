@@ -12,6 +12,9 @@ export interface CargarPedidosV3Response {
   registros_exitosos: number;
   registros_con_errores: number;
   errores: string[];
+  // (2026-12-28) Espejo PostgreSQL (Ejecución V3): {ok, id_carga, insertados}
+  // cuando el backend logró guardar el lote en fmc.v3_pedidos.
+  postgres?: { ok: boolean; id_carga?: number; insertados?: number; error?: string };
 }
 
 export interface ObtenerPedidosV3Response {
@@ -38,6 +41,9 @@ export interface ProgressEvent {
   processed?: number;
   total?: number;
   errores?: string[];
+  // (2026-12-28) La carga desde API además reporta insertados/filtrados en vivo.
+  inserted?: number;
+  filtered?: number;
 }
 
 /**
@@ -285,6 +291,7 @@ export async function cargarPedidosV3DesdeApiStream(
               registros_exitosos: parsed.registros_insertados,
               registros_con_errores: parsed.registros_con_errores,
               errores: parsed.errores,
+              postgres: parsed.postgres,
             };
           }
 

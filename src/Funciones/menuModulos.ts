@@ -114,6 +114,9 @@ export const PERFILES_POR_ITEM_FMC: Record<string, readonly string[]> = {
   fmc_pacientes: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
   fmc_divipolas: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
   fmc_planeacion: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR", "CLIENTE_FMC"],
+  // (2026-12-28) Pedidos V3 vs planeación: dato operativo multi-CEDI del TMS,
+  // sin CLIENTE_FMC (mismos perfiles que PERFILES_LECTURA del backend).
+  fmc_ejecucion_v3: ["ADMIN", "ANALISTA", "OPERATIVO", "CONTROL", "COORDINADOR"],
   fmc_portal: ["CLIENTE_FMC"],
 };
 
@@ -368,6 +371,10 @@ const GRUPOS: GrupoModulos[] = [
           // días + topes + generación del mes siguiente. CLIENTE_FMC lo ve
           // como VISUALIZADOR (el backend valida las escrituras).
           { id: "fmc_planeacion", etiqueta: "Planeación de Entregas", icono: FaCalendarDay, destino: "/FmcPlaneacion" },
+          // (2026-12-28) Pedidos V3 (TMS) comparados contra la planeación por
+          // ruta: en ruta / fuera de ruta lógica (Δ días) + dashboard de
+          // novedades. Solo equipo Integra (PERFILES_LECTURA del backend).
+          { id: "fmc_ejecucion_v3", etiqueta: "Ejecución V3", icono: FaRoute, destino: "/FmcEjecucionV3" },
         ],
       },
       {

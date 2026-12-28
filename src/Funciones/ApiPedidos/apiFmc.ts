@@ -415,3 +415,131 @@ export const descargarConAuth = async (url: string, nombre: string) => {
   if (!r.ok) throw new Error(`Descarga fallida (${r.status})`);
   descargarBlob(await r.blob(), nombre);
 };
+
+// ── Ejecución V3 (2026-12-28, solo equipo Integra) ────────────────────────────
+// Pedidos V3 (espejo PG acumulado de la colección Mongo `v3`) comparados contra
+// la planeación VIGENTE por ruta: el estado NO se guarda, el backend lo calcula
+// en cada consulta (el tablero cambia por drag & drop).
+const RAIZ_EJ = `${BASE}/fmc/ejecucion-v3`;
+
+export type CargaV3 = {
+  id: number;
+  fecha_carga: string;
+  usuario: string;
+  origen: 'sync' | 'api' | 'excel' | string;
+  total_pedidos: number;
+  mes_referencia: string;
+};
+
+export type PedidoV3Row = {
+  id: number;
+  id_carga: number;
+  codigo_pedido: string;
+  cliente_destino: string;
+  direccion_destino: string;
+  divipola: string;
+  fecha_pedido: string | null;
+  fecha_preferente: string | null;
+  fecha_entrega: string | null;
+  estado_pedido: string;
+  piezas: number | null;
+  peso_real: number | null;
+  bodega_origen: string;
+  municipio_destino: string;
+  ruta_v3: string;
+  planilla: string;
+  usuario_carga: string;
+  // calculados contra la planeación vigente:
+  ruta: string;
+  cedi: string;
+  estado: 'EN_RUTA' | 'FUERA_DE_RUTA_LOGICA' | 'SIN_RUTA_MAPEADA' | 'SIN_PLANEACION' | 'SIN_FECHA_PREFERENTE' | string;
+  delta_dias: number | null;
+  fecha_planeada_cercana: string | null;
+  // (2026-12-28) Cumplimiento vs el TIEMPO (fecha_entrega del TMS):
+  entrega: 'ENTREGADO_A_TIEMPO' | 'ENTREGADO_TARDE' | 'VENCIDO_SIN_ENTREGAR' | 'EN_TIEMPO' | 'SIN_FECHA' | string;
+  dias_entrega: number | null;  // atraso / días vencido / días restantes
+};
+
+export type FiltrosEjecucionV3 = {
+  mes: string;             // YYYY-MM
+  id_carga?: number;       // 0/omitido = última carga del mes
+  cedi?: string;
+  ruta?: string;
+  estado?: string;
+  tipo_ruta?: string;      // 'URBANO' | 'OTRAS' (vacío = todas)
+  entrega?: string;
+  q?: string;
+};
+
+export type ResumenEjecucionV3 = {
+  mes: string;
+  carga: CargaV3 | null;
+  kpi: {
+    total: number;
+    en_ruta: number;
+    fuera_de_ruta_logica: number;
+    sin_ruta_mapeada: number;
+    sin_planeacion: number;
+    sin_fecha_preferente: number;
+    pct_en_ruta: number;
+    // cumplimiento de entrega (2026-12-28)
+    ent_entregado_a_tiempo: number;
+    ent_entregado_tarde: number;
+    ent_vencido_sin_entregar: number;
+    ent_en_tiempo: number;
+    pct_entregado: number;
+  };
+  por_cedi: { cedi: string; total: number; en_ruta: number; fuera_de_ruta_logica: number; sin_ruta_mapeada: number; sin_planeacion: number; sin_fecha_preferente: number }[];
+  top_rutas_fuera: { ruta: string; cedi: string; total: number; delta_promedio: number | null }[];
+  distribucion_delta: { rango: string; total: number }[];
+  serie_diaria: { fecha: string; total: number; fuera: number; entregados: number; vencidos: number }[];
+  evolucion_cargas: { id_carga: number; fecha_carga: string; origen: string; total: number; en_ruta: number; pct_en_ruta: number }[];
+  aviso?: string;
+};
+
+export const listarCargasV3 = async (limite = 100) => {
+  const { data } = await api.get(`${RAIZ_EJ}/cargas`, { params: { limite } });
+  return data as { cargas: CargaV3[] };
+};
+
+export const listarPedidosV3 = async (filtros: FiltrosEjecucionV3, skip = 0, limit = 100) => {
+  const params: Record<string, unknown> = { mes: filtros.mes, skip, limit };
+  if (filtros.id_carga) params.id_carga = filtros.id_carga;
+  if (filtros.cedi) params.cedi = filtros.cedi;
+  if (filtros.ruta) params.ruta = filtros.ruta;
+  if (filtros.estado) params.estado = filtros.estado;
+  if (filtros.tipo_ruta) params.tipo_ruta = filtros.tipo_ruta;
+  if (filtros.entrega) params.entrega = filtros.entrega;
+  if (filtros.q) params.q = filtros.q;
+  const { data } = await api.get(`${RAIZ_EJ}/pedidos`, { params });
+  return data as {
+    items: PedidoV3Row[];
+    total: number;
+    por_estado: Record<string, number>;
+    por_entrega: Record<string, number>;
+    rutas_disponibles: string[];
+    cedis_disponibles: string[];
+    skip: number;
+    limit: number;
+    carga: CargaV3 | null;
+    cargas_disponibles: CargaV3[];
+    aviso?: string;
+  };
+};
+
+export const obtenerResumenV3 = async (params: {
+  mes: string; id_carga?: number; cedi?: string; ruta?: string; estado?: string; tipo_ruta?: string; entrega?: string;
+}) => {
+  const { data } = await api.get(`${RAIZ_EJ}/resumen`, {
+    params: {
+      mes: params.mes,
+      ...(params.id_carga ? { id_carga: params.id_carga } : {}),
+      ...(params.cedi ? { cedi: params.cedi } : {}),
+      ...(params.ruta ? { ruta: params.ruta } : {}),
+      ...(params.estado ? { estado: params.estado } : {}),
+      ...(params.tipo_ruta ? { tipo_ruta: params.tipo_ruta } : {}),
+      ...(params.entrega ? { entrega: params.entrega } : {}),
+    },
+  });
+  return data as ResumenEjecucionV3;
+};

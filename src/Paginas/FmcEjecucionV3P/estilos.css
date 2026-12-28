@@ -1,0 +1,260 @@
+/* src/Paginas/FmcEjecucionV3P/estilos.css
+   (2026-12-28) Ejecución V3 — dashboard pedidos V3 vs planeación FMC.
+   Prefijo EV3- (importa primero los estilos base de FmcPacientesP). */
+
+.EV3-contenedor {
+  min-height: 100vh;
+  background: #f4f6f8;
+  font-family: 'Nunito Sans', sans-serif;
+}
+
+.EV3-main {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 16px 20px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ── Barra de filtros ────────────────────────────────────────────────────── */
+.EV3-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px;
+  background: #fff;
+  border-radius: 12px;
+  padding: 14px 16px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.EV3-filtroGrupo { display: flex; flex-direction: column; gap: 4px; min-width: 130px; }
+.EV3-filtroGrupo label { font-size: 11px; font-weight: 700; color: #607d8b; text-transform: uppercase; letter-spacing: 0.4px; }
+.EV3-filtroGrupo select, .EV3-buscador input {
+  border: 1px solid #cfd8dc;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+  background: #fff;
+  color: #37474f;
+  min-width: 120px;
+}
+.EV3-filtroGrupo--buscar { flex: 1; min-width: 220px; }
+
+.EV3-navegaMes { display: flex; align-items: center; gap: 6px; }
+.EV3-flecha {
+  border: 1px solid #cfd8dc; background: #fff; color: #005f56;
+  border-radius: 6px; width: 28px; height: 28px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.EV3-flecha:hover { background: #e0f2f1; }
+.EV3-mes {
+  font-weight: 700; text-transform: capitalize; color: #005f56;
+  min-width: 130px; text-align: center; font-size: 14px;
+}
+
+.EV3-buscador { display: flex; align-items: center; gap: 8px; position: relative; }
+.EV3-buscador svg { position: absolute; left: 10px; color: #90a4ae; font-size: 12px; }
+.EV3-buscador input { width: 100%; padding-left: 30px; }
+
+.EV3-cargando { font-size: 13px; color: #005f56; font-weight: 600; }
+.EV3-aviso {
+  background: #fff3e0; color: #e65100; border-left: 4px solid #ef6c00;
+  border-radius: 8px; padding: 10px 14px; font-size: 13px; font-weight: 600;
+}
+.EV3-infoCarga { font-size: 12.5px; color: #546e7a; }
+.EV3-infoCarga strong { color: #005f56; }
+
+/* ── KPI cards ───────────────────────────────────────────────────────────── */
+.EV3-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+.EV3-kpi {
+  background: #fff; border-radius: 12px; padding: 14px 16px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  border-top: 4px solid #b0bec5;
+  display: flex; flex-direction: column; gap: 4px; min-width: 0;
+}
+.EV3-kpi--total { border-top-color: #005f56; }
+.EV3-kpi--en-ruta { border-top-color: #2e7d32; }
+.EV3-kpi--fuera { border-top-color: #ef6c00; }
+.EV3-kpi--sin-ruta { border-top-color: #78909c; }
+.EV3-kpi--sin-planeacion { border-top-color: #f9a825; }
+.EV3-kpiValor { font-size: 26px; font-weight: 800; color: #263238; line-height: 1.1; }
+.EV3-kpiLabel { font-size: 12px; color: #78909c; font-weight: 600; }
+
+/* ── Cards / gráficos ────────────────────────────────────────────────────── */
+.EV3-graficos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 14px;
+}
+.EV3-card {
+  background: #fff; border-radius: 12px; padding: 14px 16px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  min-width: 0; /* recharts dentro de grid (lección uso-app) */
+}
+.EV3-card h3 {
+  margin: 0 0 10px; font-size: 13.5px; color: #005f56;
+  display: flex; align-items: center; gap: 8px; font-weight: 700;
+}
+.EV3-card h3 svg { font-size: 12px; color: #78909c; }
+
+/* ── Tablas ──────────────────────────────────────────────────────────────── */
+.EV3-tablaWrap { overflow-x: auto; }
+.EV3-tabla, .EV3-tablaMini { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.EV3-tabla th, .EV3-tablaMini th {
+  background: #005f56; color: #fff; padding: 8px 10px; text-align: left;
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px;
+  white-space: nowrap; position: sticky; top: 0;
+}
+.EV3-tabla td, .EV3-tablaMini td {
+  padding: 7px 10px; border-bottom: 1px solid #eceff1; color: #37474f;
+  white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis;
+}
+.EV3-tabla tbody tr:hover, .EV3-tablaMini tbody tr:hover { background: #f1f8f7; }
+.EV3-fila--fuera { background: #fff8f3; }
+.EV3-fila--fuera:hover { background: #fff1e6 !important; }
+.EV3-mono { font-family: 'Consolas', 'Courier New', monospace; font-size: 12px; }
+.EV3-trunc { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.EV3-tenue { color: #b0bec5; font-style: italic; }
+.EV3-delta { font-weight: 800; color: #ef6c00; }
+.EV3-tarde { font-weight: 700; color: #8d6e00; }
+.EV3-empty { text-align: center; color: #90a4ae; padding: 24px !important; font-style: italic; }
+
+.EV3-tablaMini th { background: #455a64; }
+.EV3-tablaMini td { white-space: normal; }
+
+/* ── Badges de estado ────────────────────────────────────────────────────── */
+.EV3-badge {
+  display: inline-block; padding: 3px 10px; border-radius: 20px;
+  font-size: 11px; font-weight: 700; white-space: nowrap;
+}
+.EV3-badge--en-ruta { background: #e8f5e9; color: #1b5e20; }
+.EV3-badge--fuera { background: #fff3e0; color: #bf360c; }
+.EV3-badge--sin-ruta { background: #eceff1; color: #546e7a; }
+.EV3-badge--sin-planeacion { background: #fffde7; color: #8d6e00; }
+.EV3-badge--sin-fecha { background: #455a64; color: #eceff1; }
+
+/* Badges de cumplimiento de entrega (2026-12-28) */
+.EV3-badge--ent-ok { background: #e0f2f1; color: #004d40; }
+.EV3-badge--ent-tarde { background: #fff8e1; color: #8d6e00; }
+.EV3-badge--ent-vencido { background: #ffebee; color: #b71c1c; }
+.EV3-badge--ent-tiempo { background: #e3f2fd; color: #1565c0; }
+
+.EV3-kpi--entregado { border-top-color: #00897b; }
+.EV3-kpi--vencido { border-top-color: #c62828; }
+.EV3-fila--vencida { background: #fff5f5; }
+.EV3-fila--vencida:hover { background: #ffecec !important; }
+
+/* ── Paginación ──────────────────────────────────────────────────────────── */
+.EV3-pagination {
+  display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px;
+}
+.EV3-pageBtn {
+  border: 1px solid #cfd8dc; background: #fff; color: #005f56;
+  border-radius: 6px; min-width: 30px; height: 28px; cursor: pointer; font-size: 13px;
+}
+.EV3-pageBtn:hover:not(:disabled) { background: #e0f2f1; }
+.EV3-pageBtn:disabled { opacity: 0.4; cursor: default; }
+.EV3-pageInfo { font-size: 12px; color: #546e7a; }
+
+/* ── Botón / modal Actualizar V3 (2026-12-28) ────────────────────────────── */
+.EV3-btnActualizar {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: #005f56; color: #fff; border: none; border-radius: 8px;
+  padding: 9px 16px; font-size: 13px; font-weight: 700; cursor: pointer;
+  margin-left: auto; white-space: nowrap;
+}
+.EV3-btnActualizar:hover:not(:disabled) { background: #00463f; }
+.EV3-btnActualizar:disabled { opacity: 0.6; cursor: default; }
+.EV3-spin { animation: EV3-girar 1s linear infinite; }
+@keyframes EV3-girar { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+.EV3-modalOverlay {
+  position: fixed; inset: 0; background: rgba(38, 50, 56, 0.55);
+  display: flex; align-items: center; justify-content: center; z-index: 9999;
+}
+.EV3-modal {
+  background: #fff; border-radius: 14px; width: min(480px, 92vw);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25); overflow: hidden;
+}
+.EV3-modalHeader {
+  display: flex; align-items: center; justify-content: space-between;
+  background: #005f56; color: #fff; padding: 14px 18px;
+}
+.EV3-modalHeader h2 { margin: 0; font-size: 15px; font-weight: 700; }
+.EV3-closeBtn {
+  background: none; border: none; color: #fff; font-size: 22px;
+  cursor: pointer; line-height: 1;
+}
+.EV3-modalBody { padding: 18px; font-size: 13.5px; color: #37474f; }
+.EV3-modalInfo p { margin: 6px 0; }
+.EV3-modalFooter {
+  display: flex; justify-content: flex-end; gap: 10px;
+  padding: 0 18px 16px;
+}
+.EV3-progreso { text-align: center; padding: 8px 0; }
+.EV3-progresoStage { font-weight: 700; color: #005f56; margin: 12px 0 4px; }
+.EV3-progresoStats { font-size: 12.5px; color: #546e7a; }
+.EV3-progresoNota { font-size: 11.5px; color: #ef6c00; margin-top: 10px; }
+.EV3-spinner {
+  width: 34px; height: 34px; margin: 0 auto;
+  border: 4px solid #e0f2f1; border-top-color: #005f56; border-radius: 50%;
+  animation: EV3-girar 0.9s linear infinite;
+}
+
+/* ── Skeletons de carga (2026-12-28) ─────────────────────────────────────── */
+.EV3-skeleton {
+  background: linear-gradient(90deg, #eceff1 25%, #f6f8f9 50%, #eceff1 75%);
+  background-size: 200% 100%;
+  animation: EV3-shimmer 1.3s ease-in-out infinite;
+  border-radius: 8px;
+}
+@keyframes EV3-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.EV3-skel--kpi { width: 70%; height: 52px; }
+.EV3-skel--chart { width: 100%; height: 260px; }
+.EV3-skel--fila { width: 100%; height: 22px; }
+
+/* Hint de la leyenda-filtro del gráfico Estados por CEDI */
+.EV3-leyendaHint {
+  font-size: 11px; font-weight: 500; color: #90a4ae; margin-left: auto;
+}
+.EV3-card .recharts-legend-wrapper { cursor: pointer; }
+
+/* ── Migas de filtros activos (patrón DC-chipFiltro de DashboardCliente) ──── */
+.EV3-filtrosChips {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.EV3-chipFiltro {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: #f4f6fa; border: 1px solid #e2e8f0; border-radius: 999px;
+  padding: 4px 12px; font-size: 12px; font-weight: 600; color: #0f1928;
+  cursor: pointer; max-width: 300px; white-space: nowrap; overflow: hidden;
+  transition: background 0.15s, border-color 0.15s;
+}
+.EV3-chipFiltro:hover { background: #fdecec; border-color: #e8b7b7; }
+.EV3-chipCat {
+  font-size: 10px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.06em; color: #7c8aa0;
+}
+.EV3-chipX { color: #9aa7b8; font-size: 11px; font-weight: 700; }
+.EV3-chipFiltro:hover .EV3-chipX { color: #b91c1c; }
+.EV3-limpiarFiltros {
+  margin-left: auto; border: none; background: none; cursor: pointer;
+  font-size: 12px; font-weight: 700; color: #005f56; text-decoration: underline;
+  padding: 4px 6px;
+}
+.EV3-limpiarFiltros:hover { color: #b91c1c; }
+
+/* ── Responsive ──────────────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+  .EV3-graficos { grid-template-columns: 1fr; }
+  .EV3-filtroGrupo, .EV3-filtroGrupo--buscar { min-width: 45%; }
+}
