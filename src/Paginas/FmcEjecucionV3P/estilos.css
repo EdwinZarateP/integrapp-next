@@ -171,6 +171,14 @@
 }
 .EV3-btnActualizar:hover:not(:disabled) { background: #00463f; }
 .EV3-btnActualizar:disabled { opacity: 0.6; cursor: default; }
+.EV3-btnExcel {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: #1b5e20; color: #fff; border: none; border-radius: 8px;
+  padding: 9px 16px; font-size: 13px; font-weight: 700; cursor: pointer;
+  white-space: nowrap;
+}
+.EV3-btnExcel:hover:not(:disabled) { background: #144d18; }
+.EV3-btnExcel:disabled { opacity: 0.6; cursor: default; }
 .EV3-spin { animation: EV3-girar 1s linear infinite; }
 @keyframes EV3-girar { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 

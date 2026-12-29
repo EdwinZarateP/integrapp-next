@@ -18,7 +18,7 @@ import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import Swal from 'sweetalert2';
 import {
-  FaChevronLeft, FaChevronRight, FaSearch, FaTable, FaChartBar,
+  FaChevronLeft, FaChevronRight, FaSearch, FaTable, FaChartBar, FaFileExcel,
 } from 'react-icons/fa';
 import {
   ResponsiveContainer, BarChart, Bar, Line, XAxis, YAxis,
@@ -29,7 +29,7 @@ import HeaderModulo from '@/Componentes/HeaderModulo';
 import { cargarPedidosV3DesdeApiStream } from '@/Funciones/ApiPedidos/apiPedidosV3';
 import type { ProgressEvent } from '@/Funciones/ApiPedidos/apiPedidosV3';
 import {
-  listarCargasV3, listarPedidosV3, obtenerResumenV3,
+  listarCargasV3, listarPedidosV3, obtenerResumenV3, exportarEjecucionV3Excel,
 } from '@/Funciones/ApiPedidos/apiFmc';
 import type { CargaV3, PedidoV3Row, ResumenEjecucionV3 } from '@/Funciones/ApiPedidos/apiFmc';
 import '../FmcPacientesP/estilos.css';
@@ -300,6 +300,28 @@ const FmcEjecucionV3P: React.FC = () => {
   const opacidadSerie = (nombre: string) =>
     estadoFiltro && estadoFiltro !== LEYENDA_A_ESTADO[nombre] ? 0.15 : 1;
 
+  // Exportar el detalle con los filtros actuales (descarga con Bearer).
+  const [exportando, setExportando] = useState(false);
+  const handleExportar = async () => {
+    if (exportando) return;
+    setExportando(true);
+    try {
+      await exportarEjecucionV3Excel({
+        mes, ...(idCarga ? { id_carga: idCarga } : {}),
+        ...(cediFiltro ? { cedi: cediFiltro } : {}),
+        ...(rutaFiltro ? { ruta: rutaFiltro } : {}),
+        ...(estadoFiltro ? { estado: estadoFiltro } : {}),
+        ...(entregaFiltro ? { entrega: entregaFiltro } : {}),
+        ...(tipoRuta ? { tipo_ruta: tipoRuta } : {}),
+        ...(q.trim() ? { q: q.trim() } : {}),
+      });
+    } catch (err: any) {
+      Swal.fire('Error', err?.message || 'No se pudo generar el Excel', 'error');
+    } finally {
+      setExportando(false);
+    }
+  };
+
   if (!listo) return null;
 
   return (
@@ -386,6 +408,17 @@ const FmcEjecucionV3P: React.FC = () => {
             {actualizando
               ? <><FaSync className="EV3-spin" /> Actualizando…</>
               : <><FaSync /> Actualizar V3</>}
+          </button>
+
+          <button
+            className="EV3-btnExcel"
+            onClick={handleExportar}
+            disabled={exportando || total === 0}
+            title="Descargar el detalle (con los filtros actuales) en Excel"
+          >
+            {exportando
+              ? <><FaFileExcel /> Generando…</>
+              : <><FaFileExcel /> Excel</>}
           </button>
         </div>
 
@@ -578,32 +611,30 @@ const FmcEjecucionV3P: React.FC = () => {
             <table className="EV3-tabla">
               <thead>
                 <tr>
-                  <th>Código</th><th>Cliente</th><th>Divipola</th><th>Ruta (planeación)</th>
-                  <th>CEDI</th><th>F. Preferente</th><th>F. Entrega</th><th>F. Planeada cercana</th><th>Δ días</th>
-                  <th>Estado</th><th>Entrega</th><th>Piezas</th><th>Peso</th><th>Estado TMS</th>
+                  <th>Código</th><th>Cliente</th><th>Ciudad</th><th>Divipola</th><th>Ruta (planeación)</th>
+                  <th>CEDI</th><th>F. Ruta</th><th>F. Preferente</th><th>Δ días</th>
+                  <th>Estado</th><th>Entrega</th><th>Piezas</th><th>Peso</th><th>Estado TMS</th><th>F. Entrega</th>
                 </tr>
               </thead>
               <tbody>
                 {cargando && items.length === 0 && Array.from({ length: 6 }).map((_, i) => (
                   <tr key={`skel-${i}`}>
-                    <td colSpan={14}><div className="EV3-skeleton EV3-skel--fila" /></td>
+                    <td colSpan={15}><div className="EV3-skeleton EV3-skel--fila" /></td>
                   </tr>
                 ))}
                 {items.length === 0 && !cargando && (
-                  <tr><td colSpan={14} className="EV3-empty">Sin pedidos para los filtros seleccionados</td></tr>
+                  <tr><td colSpan={15} className="EV3-empty">Sin pedidos para los filtros seleccionados</td></tr>
                 )}
                 {items.map((p) => (
                   <tr key={p.id} className={p.estado === 'FUERA_DE_RUTA_LOGICA' ? 'EV3-fila--fuera' : (p.entrega === 'VENCIDO_SIN_ENTREGAR' ? 'EV3-fila--vencida' : '')}>
                     <td className="EV3-mono">{p.codigo_pedido}</td>
                     <td className="EV3-trunc" title={p.cliente_destino}>{p.cliente_destino}</td>
+                    <td className="EV3-trunc" title={p.municipio_destino}>{p.municipio_destino || '—'}</td>
                     <td className="EV3-mono">{p.divipola || '—'}</td>
                     <td>{p.ruta || <span className="EV3-tenue">sin mapear</span>}</td>
                     <td>{nombreCedi(p.cedi)}</td>
-                    <td>{fmtFecha(p.fecha_preferente)}</td>
-                    <td className={p.fecha_entrega && p.fecha_preferente && p.fecha_entrega > p.fecha_preferente ? 'EV3-tarde' : ''}>
-                      {fmtFecha(p.fecha_entrega)}
-                    </td>
                     <td>{fmtFecha(p.fecha_planeada_cercana)}</td>
+                    <td>{fmtFecha(p.fecha_preferente)}</td>
                     <td className={p.estado === 'FUERA_DE_RUTA_LOGICA' ? 'EV3-delta' : ''}>
                       {p.delta_dias !== null ? `${p.delta_dias > 0 ? '+' : ''}${p.delta_dias}` : '—'}
                     </td>
@@ -623,6 +654,9 @@ const FmcEjecucionV3P: React.FC = () => {
                     <td>{p.piezas ?? '—'}</td>
                     <td>{p.peso_real !== null && p.peso_real !== undefined ? Number(p.peso_real).toLocaleString('es-CO') : '—'}</td>
                     <td className="EV3-trunc" title={p.estado_pedido}>{p.estado_pedido || '—'}</td>
+                    <td className={p.fecha_entrega && p.fecha_preferente && p.fecha_entrega > p.fecha_preferente ? 'EV3-tarde' : ''}>
+                      {fmtFecha(p.fecha_entrega)}
+                    </td>
                   </tr>
                 ))}
               </tbody>

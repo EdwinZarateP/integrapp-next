@@ -543,3 +543,17 @@ export const obtenerResumenV3 = async (params: {
   });
   return data as ResumenEjecucionV3;
 };
+
+/** (2026-12-29) Descarga el Excel del detalle con los filtros actuales. */
+export const exportarEjecucionV3Excel = async (filtros: FiltrosEjecucionV3) => {
+  const params = new URLSearchParams({ mes: filtros.mes });
+  if (filtros.id_carga) params.set('id_carga', String(filtros.id_carga));
+  if (filtros.cedi) params.set('cedi', filtros.cedi);
+  if (filtros.ruta) params.set('ruta', filtros.ruta);
+  if (filtros.estado) params.set('estado', filtros.estado);
+  if (filtros.tipo_ruta) params.set('tipo_ruta', filtros.tipo_ruta);
+  if (filtros.entrega) params.set('entrega', filtros.entrega);
+  if (filtros.q) params.set('q', filtros.q);
+  await descargarConAuth(`${RAIZ_EJ}/exportar-excel?${params.toString()}`,
+    `ejecucion_v3_${filtros.mes}.xlsx`);
+};
