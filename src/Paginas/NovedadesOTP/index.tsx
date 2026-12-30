@@ -39,6 +39,27 @@ type ResultadoCarga = {
   errores: { fila: number; guia: string; detalle: string }[];
 };
 
+// (2026-12-30) Guías eliminadas del informe TMS (movidas al espejo PG
+// informe_guias_tms_eliminadas para conservar trazabilidad).
+type GuiaEliminada = {
+  guia: string;
+  nombre_cliente?: string | null;
+  destinatario?: string | null;
+  ciudad_destino?: string | null;
+  fecha_emision?: string | null;
+  estado?: string | null;
+  eliminada_por?: string | null;
+  nombre_eliminador?: string | null;
+  motivo_eliminacion?: string | null;
+  fecha_eliminacion?: string | null;
+};
+
+type ResultadoEliminacion = {
+  mensaje: string;
+  eliminadas: string[];
+  no_encontradas: string[];
+};
+
 const fmtFecha = (iso?: string) => {
   if (!iso) return '—';
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
@@ -73,6 +94,85 @@ export default function NovedadesOTP() {
   const [mJust, setMJust] = useState('');
   const [mError, setMError] = useState('');
   const [guardando, setGuardando] = useState(false);
+
+  // (2026-12-30) Modal de eliminación de guías del informe TMS: null = cerrado;
+  // dos pestañas — «eliminar» (la gestión) y «historial» (trazabilidad de lo
+  // eliminado, tabla espejo PG).
+  const [modalElim, setModalElim] = useState<'eliminar' | 'historial' | null>(null);
+  const [eGuias, setEGuias] = useState('');
+  const [eMotivo, setEMotivo] = useState('');
+  const [eError, setEError] = useState('');
+  const [eResultado, setEResultado] = useState<ResultadoEliminacion | null>(null);
+  const [eliminando, setEliminando] = useState(false);
+  const [historialElim, setHistorialElim] = useState<GuiaEliminada[]>([]);
+  const [cargandoHistorial, setCargandoHistorial] = useState(false);
+
+  const abrirModalElim = (pestana: 'eliminar' | 'historial') => {
+    setModalElim(pestana);
+    setEGuias('');
+    setEMotivo('');
+    setEError('');
+    setEResultado(null);
+    if (pestana === 'historial') consultarEliminadas();
+  };
+
+  const cerrarModalElim = () => setModalElim(null);
+
+  // Escape también cierra el modal de eliminación.
+  useEffect(() => {
+    if (!modalElim) return;
+    const alTeclear = (e: KeyboardEvent) => { if (e.key === 'Escape') cerrarModalElim(); };
+    window.addEventListener('keydown', alTeclear);
+    return () => window.removeEventListener('keydown', alTeclear);
+  }, [modalElim]);
+
+  const consultarEliminadas = async () => {
+    setCargandoHistorial(true);
+    try {
+      const r = await fetch(`${API}/novedades-ot/guias-eliminadas?usuario=${encodeURIComponent(usuario)}&limite=200`);
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || 'Error al consultar las eliminadas');
+      setHistorialElim(data.eliminadas || []);
+    } catch (e) {
+      setEError(e instanceof Error ? e.message : 'Error al consultar');
+    } finally {
+      setCargandoHistorial(false);
+    }
+  };
+
+  // Una o varias guías: separadas por salto de línea, coma, punto y coma o espacio.
+  const parsearGuias = (texto: string) =>
+    Array.from(new Set(
+      texto.split(/[\s,;]+/).map(g => g.trim().toUpperCase()).filter(Boolean)
+    ));
+
+  const eliminarGuiasTms = async () => {
+    if (eliminando) return;
+    const guias = parsearGuias(eGuias);
+    if (!guias.length || !eMotivo.trim()) return;
+    if (!confirm(
+      `Se van a ELIMINAR ${guias.length} guía(s) del informe TMS (dejan de contar en el indicador OT).\n` +
+      'La fila completa queda guardada en la tabla de eliminados, con usted y el motivo como trazabilidad.\n\n¿Continuar?'
+    )) return;
+    setEliminando(true);
+    setEError('');
+    setEResultado(null);
+    trackAccion('eliminar_guias_tms');
+    try {
+      const r = await fetch(`${API}/novedades-ot/eliminar-guias-tms?usuario=${encodeURIComponent(usuario)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ guias, motivo: eMotivo.trim() }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || 'Error al eliminar las guías');
+      setEResultado(data);
+    } catch (err) {
+      setEError(err instanceof Error ? err.message : 'Error al eliminar');
+    } finally {
+      setEliminando(false);
+    }
+  };
 
   useEffect(() => {
     const u = document.cookie.match(/(^| )usuarioPedidosCookie=([^;]+)/)?.[2] || '';
@@ -264,6 +364,17 @@ export default function NovedadesOTP() {
           >
             ⬇ Excel
           </a>
+          {/* (2026-12-30) Guías que Siscore eliminó pero siguen vivas en el
+              informe TMS contando en el OT: retiro manual CON trazabilidad
+              (la fila se mueve a informe_guias_tms_eliminadas, no se pierde). */}
+          <button
+            className="NV-boton NV-botonEliminar"
+            onClick={() => abrirModalElim('eliminar')}
+            disabled={subiendo}
+            title="Retirar guías del informe TMS moviéndolas a la tabla de eliminados (con trazabilidad)"
+          >
+            🗑 Eliminar guías del TMS
+          </button>
         </div>
 
         {resultado && (() => {
@@ -358,6 +469,141 @@ export default function NovedadesOTP() {
           </>
         )}
       </section>
+
+      {modalElim && (
+        <div className="NV-modalFondo" onClick={e => { if (e.target === e.currentTarget) cerrarModalElim(); }}>
+          <div className="NV-modalCard NV-modalElim">
+            <div className="NV-modalTitulo">
+              <h3>🗑 Eliminar guías del informe TMS</h3>
+              <button className="NV-modalCerrar" onClick={cerrarModalElim} title="Cerrar (Escape)">✕</button>
+            </div>
+            <div className="NV-elimTabs" role="tablist">
+              <button
+                role="tab" aria-selected={modalElim === 'eliminar'}
+                className={`NV-elimTab ${modalElim === 'eliminar' ? 'NV-elimTabActivo' : ''}`}
+                onClick={() => { setModalElim('eliminar'); setEError(''); }}
+              >
+                Eliminar
+              </button>
+              <button
+                role="tab" aria-selected={modalElim === 'historial'}
+                className={`NV-elimTab ${modalElim === 'historial' ? 'NV-elimTabActivo' : ''}`}
+                onClick={() => { setModalElim('historial'); setEError(''); consultarEliminadas(); }}
+              >
+                Eliminadas ({historialElim.length || '…'})
+              </button>
+            </div>
+
+            {modalElim === 'eliminar' ? (
+              <>
+                <p className="NV-elimAviso">
+                  Para guías que <b>Siscore eliminó</b> pero siguen apareciendo en el informe TMS
+                  (cuentan en el indicador OT). La fila NO se pierde: se mueve a la tabla
+                  <b> informe_guias_tms_eliminadas</b> con usted, la fecha y el motivo.
+                </p>
+                <label className="NV-campo">
+                  Guías (una o varias — separadas por salto de línea, coma o espacio)
+                  <textarea
+                    value={eGuias}
+                    onChange={e => setEGuias(e.target.value)}
+                    placeholder={'801235940\n801236001, 801236014'}
+                    rows={4}
+                    autoFocus
+                  />
+                  <span className="NV-campoHint">
+                    {parsearGuias(eGuias).length > 0 && `${parsearGuias(eGuias).length} guía(s) detectada(s).`}
+                  </span>
+                </label>
+                <label className="NV-campo">
+                  Motivo (obligatorio — queda en la trazabilidad)
+                  <textarea
+                    value={eMotivo}
+                    onChange={e => setEMotivo(e.target.value)}
+                    placeholder="P. ej. guía eliminada en Siscore (anulación de reparto), seguía contando en el OT"
+                    rows={2}
+                  />
+                </label>
+                {eResultado && (
+                  <div className="NV-resultado">
+                    <p className={eResultado.eliminadas.length ? 'NV-resultadoOk' : 'NV-resultadoError'}>
+                      {eResultado.eliminadas.length ? '✅' : '⛔'} {eResultado.mensaje}
+                    </p>
+                    {eResultado.eliminadas.length > 0 && (
+                      <p className="NV-elimLista">Eliminadas: <b>{eResultado.eliminadas.join(', ')}</b></p>
+                    )}
+                    {eResultado.no_encontradas.length > 0 && (
+                      <p className="NV-elimLista NV-elimNoEncontradas">
+                        No estaban en el informe: <b>{eResultado.no_encontradas.join(', ')}</b>
+                      </p>
+                    )}
+                  </div>
+                )}
+                {eError && <p className="NV-error">❌ {eError}</p>}
+                <div className="NV-modalAcciones">
+                  <button className="NV-boton" onClick={cerrarModalElim} disabled={eliminando}>Cerrar</button>
+                  <button
+                    className="NV-boton NV-botonEliminar"
+                    onClick={eliminarGuiasTms}
+                    disabled={eliminando || parsearGuias(eGuias).length === 0 || !eMotivo.trim()}
+                  >
+                    {eliminando ? 'Eliminando…' : `🗑 Eliminar ${parsearGuias(eGuias).length || ''} guía(s)`}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="NV-elimAviso">
+                  Trazabilidad de las guías retiradas del informe TMS: la fila completa vive en
+                  <b> informe_guias_tms_eliminadas</b> (quién, cuándo y por qué).
+                </p>
+                {cargandoHistorial ? (
+                  <p className="NV-cargando">Consultando…</p>
+                ) : historialElim.length === 0 ? (
+                  <p className="NV-vacio">Sin guías eliminadas todavía.</p>
+                ) : (
+                  <div className="NV-tablaWrap NV-elimTablaWrap">
+                    <table className="NV-tabla">
+                      <thead>
+                        <tr>
+                          <th>Guía</th>
+                          <th>Cliente</th>
+                          <th>Destinatario</th>
+                          <th>F. Emisión</th>
+                          <th>Motivo</th>
+                          <th>Eliminada por</th>
+                          <th>Fecha</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {historialElim.map(h => (
+                          <tr key={`${h.guia}-${h.fecha_eliminacion}`}>
+                            <td className="NV-guia">{h.guia}</td>
+                            <td>{h.nombre_cliente || '—'}</td>
+                            <td>{h.destinatario || '—'}</td>
+                            <td className="NV-fecha">{h.fecha_emision?.slice(0, 10) || '—'}</td>
+                            <td className="NV-just">{h.motivo_eliminacion || '—'}</td>
+                            <td>
+                              <span className="NV-quien">{h.nombre_eliminador || h.eliminada_por || '—'}</span>
+                            </td>
+                            <td className="NV-fecha">{fmtFecha(h.fecha_eliminacion ?? undefined)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {eError && <p className="NV-error">❌ {eError}</p>}
+                <div className="NV-modalAcciones">
+                  <button className="NV-boton" onClick={() => consultarEliminadas()} disabled={cargandoHistorial}>
+                    ↻ Refrescar
+                  </button>
+                  <button className="NV-boton" onClick={cerrarModalElim}>Cerrar</button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {modal && (
         <div className="NV-modalFondo" onClick={e => { if (e.target === e.currentTarget) cerrarModal(); }}>

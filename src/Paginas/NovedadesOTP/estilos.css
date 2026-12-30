@@ -254,6 +254,47 @@
   margin-top: 1.1rem;
 }
 
+/* ── Eliminación de guías del TMS (2026-12-30) ── */
+/* Botón de la acción (rojo suave: es destructiva, pero reversible — la fila
+   queda en el espejo informe_guias_tms_eliminadas). */
+.NV-botonEliminar { color: #b91c1c; border-color: #fecaca; }
+.NV-botonEliminar:hover { background: #fef2f2; }
+.NV-botonEliminar:disabled { opacity: 0.6; cursor: wait; }
+/* Modal más ancho: la pestaña de historial trae tabla de trazabilidad. */
+.NV-modalElim { width: min(860px, 100%); }
+.NV-elimTabs {
+  display: flex;
+  gap: 0.4rem;
+  border-bottom: 1px solid #e2e8f0;
+  margin-bottom: 1rem;
+}
+.NV-elimTab {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #64748b;
+  padding: 0.45rem 0.8rem;
+  border-bottom: 2px solid transparent;
+}
+.NV-elimTab:hover { color: #0f1928; }
+.NV-elimTabActivo { color: #b91c1c; border-bottom-color: #b91c1c; }
+.NV-elimAviso {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  padding: 0.6rem 0.8rem;
+  font-size: 0.8rem;
+  color: #713f12;
+  margin: 0 0 1rem;
+  line-height: 1.5;
+}
+.NV-elimLista { font-size: 0.8rem; color: #334155; margin: 0.4rem 0 0; line-height: 1.6; }
+.NV-elimNoEncontradas { color: #b45309; }
+.NV-elimTablaWrap { max-height: 46vh; overflow: auto; border: 1px solid #eef2f7; border-radius: 8px; }
+
 @media (max-width: 768px) {
   .NV-buscador { width: 100%; }
   .NV-buscador input { min-width: 0; flex: 1; }

@@ -256,10 +256,13 @@ const useEsMovil = () => {
 // (2026-10-31) Segmentos de VEREDICTO (lógica del Excel real); «Con novedad»
 // auto-cumple. (2026-11-10) Las guías EN CURSO (sin fecha de entrega) pasan a
 // «Pendientes»/«Pendientes vencidas» y NO cuentan en el % OT.
+// (2026-12-30) «Con novedad» → «Cumplido con novedad», en VERDE claro (#4ADE80,
+// distinto del #16A34A de Cumplieron) y PEGADO a Cumplieron en la pila (a
+// pedido del área: es un cumplimiento, no un estado al lado del incumplimiento).
 const SEGMENTOS_OT: { clave: keyof BucketOT; color: string; etiqueta: string; explica: string }[] = [
   { clave: 'cumplieron', color: '#16A34A', etiqueta: 'Cumplieron', explica: 'Entregadas dentro de la cita o la fecha promesa' },
+  { clave: 'conNovedad', color: '#4ADE80', etiqueta: 'Cumplido con novedad', explica: 'Con novedad del TMS, justificada (/Novedades OT) o guía ANULADA: cuentan como cumplidas en el % OT' },
   { clave: 'noCumplieron', color: '#DC2626', etiqueta: 'No cumplieron', explica: 'Entregadas después de la cita/promesa' },
-  { clave: 'conNovedad', color: '#4a3aa7', etiqueta: 'Con novedad', explica: 'Con novedad del TMS, justificada (/Novedades OT) o guía ANULADA: cuentan como cumplidas en el % OT' },
   { clave: 'devolucionTotal', color: '#0E7490', etiqueta: 'Devolución total', explica: 'La carga volvió completa al remitente: cuenta como cumplida en el % OT (estado propio desde 2026-12-18 — antes iba dentro de «Con novedad»)' },
   { clave: 'pendientes', color: '#F59E0B', etiqueta: 'Pendientes', explica: 'En curso sin fecha de entrega, aún dentro de la cita/promesa (no cuentan en el % OT)' },
   { clave: 'pendientesVencidas', color: '#EA580C', etiqueta: 'Pendientes vencidas', explica: 'En curso que ya pasó su cita/promesa sin entrega (no cuentan en el % OT)' },
@@ -1556,9 +1559,9 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   const segmentosOTVista = useMemo(
     () => (otAcido
       ? [
-          ...SEGMENTOS_OT.slice(0, 2),
+          ...SEGMENTOS_OT.slice(0, 3),
           { clave: 'noCumplieronCita', color: '#DB2777', etiqueta: 'No cumplieron cita', explica: 'Entregadas el día de la cita pero DESPUÉS del cierre de la franja horaria — incumplimiento evaluable (solo en OT ácido)' },
-          ...SEGMENTOS_OT.slice(2),
+          ...SEGMENTOS_OT.slice(3),
         ] as typeof SEGMENTOS_OT
       : SEGMENTOS_OT),
     [otAcido]
@@ -2223,7 +2226,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
       <div className="IG-tooltipSerie">
         <p className="IG-tooltipSerieFecha">{d.clave}</p>
         <p>Cumplieron: <b>{formatearEntero(d.cumplieron)}</b></p>
-        <p>Con novedad: <b>{formatearEntero(d.con_novedad)}</b></p>
+        <p>Cumplido con novedad: <b>{formatearEntero(d.con_novedad)}</b></p>
         {(d.devolucion_total || 0) > 0 && <p>Devolución total: <b>{formatearEntero(d.devolucion_total!)}</b></p>}
         <p>No cumplieron: <b>{formatearEntero(d.no_cumplieron)}</b></p>
         {(d.no_cumplieron_cita || 0) > 0 && <p>No cumplieron cita: <b>{formatearEntero(d.no_cumplieron_cita!)}</b></p>}
@@ -2377,7 +2380,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                     </span>
                     {abierta && (
                       <span className="DC-otCampoDetalle">
-                        Cumplieron {formatearEntero(d.cumplieron)} · Con novedad {formatearEntero(d.con_novedad)} · No cumplieron {formatearEntero(d.no_cumplieron)}
+                        Cumplieron {formatearEntero(d.cumplieron)} · Cumplido con novedad {formatearEntero(d.con_novedad)} · No cumplieron {formatearEntero(d.no_cumplieron)}
                         {(d.pendientes || 0) > 0 && ` · Pendientes ${formatearEntero(d.pendientes!)}`}
                         {(d.pendientes_vencidas || 0) > 0 && ` · Vencidas ${formatearEntero(d.pendientes_vencidas!)}`}
                         {d.pct != null ? ` · ${formatearEntero(d.total)} guías (${formatearEntero(d.evaluables)} evaluables)` : ` · ${formatearEntero(d.total)} guías en curso`}
@@ -2843,9 +2846,9 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
   // (misma prioridad que segmentoDeFila, evita triplicar el if/else).
   const chipOTFila = (f: FilaGuia) => {
     if (f.anulada || f.estado === 'ANULADA')
-      return <span className="DC-guiaChip DC-guiaChipJustificada" title="Guía anulada — cuenta como novedad que cumple (segmento «Con novedad»)">⊘ Anul.</span>;
+      return <span className="DC-guiaChip DC-guiaChipJustificada" title="Guía anulada — cuenta como novedad que cumple (segmento «Cumplido con novedad»)">⊘ Anul.</span>;
     if (f.devolucion_total)
-      return <span className="DC-guiaChip DC-guiaChipJustificada" title="Devolución total: la carga volvió completa al remitente — cuenta como novedad que cumple (segmento «Con novedad»)">↩ Dev.Tot.</span>;
+      return <span className="DC-guiaChip DC-guiaChipJustificada" title="Devolución total: la carga volvió completa al remitente — cuenta como novedad que cumple (segmento «Cumplido con novedad»)">↩ Dev.Tot.</span>;
     if (f.ot_pendiente)
       return <span
         className={`DC-guiaChip ${f.ot_pendiente_vencida ? 'DC-guiaChipOTPendVenc' : 'DC-guiaChipOTPend'}`}
@@ -3061,7 +3064,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
         'Cumplieron': g.cumplieron,
         'No cumplieron': g.noCumplieron,
         'No cumplieron cita': g.noCumplieronCita,
-        'Con novedad': g.conNovedad,
+        'Cumplido con novedad': g.conNovedad,
         'Devolución total': g.devolucionTotal,
         'Evaluables': g.evaluables,
         'Total guías': g.total,
@@ -4547,7 +4550,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                             clase = 'DC-opChipOTJust';
                             detalle = 'La carga se devolvió completa al remitente — cuenta como cumplida, no afecta el % OT en contra';
                           } else if (conNovedad) {
-                            chip = '✔ Con novedad';
+                            chip = '✔ Cumplido con novedad';
                             clase = 'DC-opChipOTJust';
                             detalle = ot.entregada
                               ? `Entregada el ${fmt(ot.fecha_entrega)} — cuenta como cumplida`
@@ -4603,7 +4606,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                             chipA = '↩ Devolución total'; claseA = 'DC-opChipOTJust';
                             detalleA = 'La carga se devolvió completa al remitente — cuenta como cumplida';
                           } else if (conNovedad) {
-                            chipA = '✔ Con novedad'; claseA = 'DC-opChipOTJust';
+                            chipA = '✔ Cumplido con novedad'; claseA = 'DC-opChipOTJust';
                             detalleA = ot.entregada ? 'Cuenta como cumplida' : 'En curso — cuenta como cumplida';
                           } else if (ot.pendiente) {
                             chipA = ot.ot_acido_vencida ? '🕒 Pendiente (vencida)' : '🕒 Pendiente';
@@ -5832,7 +5835,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                                   <div className="IG-tooltipSerie">
                                     <p className="IG-tooltipSerieFecha">{d.cliente}</p>
                                     <p>Cumplieron: <b>{formatearEntero(d.cumplieron)}</b></p>
-                                    <p>Con novedad: <b>{formatearEntero(d.conNovedad)}</b></p>
+                                    <p>Cumplido con novedad: <b>{formatearEntero(d.conNovedad)}</b></p>
                                     {d.devolucionTotal > 0 && <p>Devolución total: <b>{formatearEntero(d.devolucionTotal)}</b></p>}
                                     <p>No cumplieron: <b>{formatearEntero(d.noCumplieron)}</b></p>
                                     {d.noCumplieronCita > 0 && <p>No cumplieron cita: <b>{formatearEntero(d.noCumplieronCita)}</b></p>}
