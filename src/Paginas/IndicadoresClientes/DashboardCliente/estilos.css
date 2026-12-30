@@ -2685,6 +2685,9 @@
   white-space: nowrap;
 }
 .DC-chipCitaOk { background: #D1FAE5; color: #065F46; }
+/* (2026-12-30) Amparada por novedad justificada: cuenta como cumplida — verde
+   claro (familia del chip «Cumplido con novedad» del gráfico, #4ADE80). */
+.DC-chipCitaAmparada { background: #DCFCE7; color: #166534; border: 1px dashed #4ADE80; }
 .DC-chipCitaNoDia { background: #FEE2E2; color: #B91C1C; }
 .DC-chipCitaNoFranja { background: #FFEDD5; color: #9A3412; }
 

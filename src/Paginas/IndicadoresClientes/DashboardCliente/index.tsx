@@ -210,6 +210,9 @@ type ResumenGuias = {
   // CON FRANJA (veredicto cumplió / no_dia / no_franja).
   citas_total?: number;
   citas_cumplen?: number;
+  // (2026-12-30) Cumplen por novedad justificada (amparan la cita) — van
+  // DENTRO de citas_cumplen; informativo para el sub de la card.
+  citas_amparadas?: number;
   citas_no_cumplen_dia?: number;
   citas_no_cumplen_franja?: number;
   citas_pct?: number | null;
@@ -361,6 +364,9 @@ type FilaPendiente = {
   franja_cita?: string | null;
   hora_llegada?: string | null;
   veredicto_cita?: 'cumplio' | 'no_dia' | 'no_franja' | null;
+  // (2026-12-30) Novedad que AMPARA la cita (justificada /NovedadesOT o TMS):
+  // cuenta como cumplida en el % aunque el veredicto crudo diga lo contrario.
+  amparada_novedad?: boolean;
   degradada?: boolean;
   dias_vs_cita?: number | null;
 };
@@ -426,7 +432,7 @@ const valorOrdenPend = (p: FilaPendiente, campo: string): string | number => {
     case 'entrega': return p.fecha_entrega || '';
     case 'franja': return p.franja_cita || '';
     case 'hora': return p.hora_llegada || '';
-    case 'veredicto': return p.veredicto_cita === 'no_dia' ? 2 : p.veredicto_cita === 'no_franja' ? 1 : 0; // cumplió primero
+    case 'veredicto': return p.amparada_novedad || p.veredicto_cita === 'cumplio' || !p.veredicto_cita ? 0 : p.veredicto_cita === 'no_franja' ? 1 : 2; // cumple (o amparada) primero
     default: return (p.estado || '').toLowerCase();
   }
 };
@@ -779,8 +785,19 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   // (2026-12-21) Chip del veredicto de cumplimiento de la cita (sección
   // 'citas' de la pestaña Operación). El veredicto lo calcula el BACKEND
   // (mismos flags del % de la card) — aquí solo se pinta.
+  // (2026-12-30) Las guías AMPARADAS por novedad (justificada o TMS que
+  // auto-cumple) muestran chip propio: cuentan como cumplidas aunque la
+  // entrega haya caído fuera del día/franja — el title revela el veredicto crudo.
   const celdaVeredictoCita = (p: FilaPendiente) => {
     const degradada = p.degradada ? ' · Sin franja u hora de llegada conocidas: juzgada solo por día' : '';
+    if (p.amparada_novedad) {
+      const crudo = p.veredicto_cita === 'no_dia'
+        ? 'La entrega fue DESPUÉS del día de la cita'
+        : p.veredicto_cita === 'no_franja'
+          ? 'La entrega fue el día de la cita pero tras el cierre de su franja'
+          : 'La entrega cumplió el día y la franja de la cita';
+      return <span className="DC-chipCita DC-chipCitaAmparada" title={`${crudo}, pero la guía tiene novedad justificada — cuenta como cumplida (mismo criterio del segmento «Cumplido con novedad» del OT).${degradada}`}>💬 Cumple con novedad</span>;
+    }
     if (p.veredicto_cita === 'no_dia')
       return <span className="DC-chipCita DC-chipCitaNoDia" title={`Entregada DESPUÉS del día de la cita.${degradada}`}>No cumplió (día)</span>;
     if (p.veredicto_cita === 'no_franja')
@@ -1049,7 +1066,9 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
           'Días vs cita': p.dias_vs_cita ?? '',
           'Franja': p.franja_cita || '',
           'H. llegada': p.hora_llegada || '',
-          'Cumplió cita': p.veredicto_cita === 'cumplio' ? 'SÍ' : p.veredicto_cita === 'no_franja' ? 'NO (fuera de franja)' : 'NO (día)',
+          'Cumplió cita': p.amparada_novedad
+            ? 'SÍ (con novedad)'
+            : p.veredicto_cita === 'cumplio' ? 'SÍ' : p.veredicto_cita === 'no_franja' ? 'NO (fuera de franja)' : 'NO (día)',
           'Estado': p.estado || '',
         }))
       : filas.map(p => ({
@@ -4132,6 +4151,7 @@ ${sel ? 'Quitar de la selección' : 'Ver solo este estado (toca varios para comb
                       </span>
                       <span className="DC-opStatSub">
                         {resumenGuias.citas_cumplen ?? 0} de {resumenGuias.citas_total} guías
+                        {(resumenGuias.citas_amparadas || 0) > 0 ? ` · ${resumenGuias.citas_amparadas} con novedad` : ''}
                       </span>
                       <span className="DC-opStatLabel">
                         Cumplimiento de citas <span className="DC-opStatAccion" aria-hidden="true">{tablaPendAbierta === 'citas' ? '▲' : '▾'}</span>
