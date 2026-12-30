@@ -894,6 +894,10 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
 
   // Filtros en pantalla (no disparan fetch hasta "Filtrar")
   const [aniosDisponibles, setAniosDisponibles] = useState<number[]>([]);
+  // (2026-12-30) El portal externo resuelve el año DEFAULT antes del primer
+  // fetch de /guias (el 1-enero debe abrir con el último año CON datos, no un
+  // dashboard vacío en el año nuevo). El interno no se gatea.
+  const [aniosResueltos, setAniosResueltos] = useState(!modoExterno);
   const [aniosSeleccionados, setAniosSeleccionados] = useState<number[]>([new Date().getFullYear()]);
   const [mesesSeleccionados, setMesesSeleccionados] = useState<number[]>([]);
   const [dropdownAnioAbierto, setDropdownAnioAbierto] = useState(false);
@@ -1278,10 +1282,9 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
     if (cliente) {
       if (modoExterno) {
         // Portal externo: solo On Time + informe de guías — no se consultan
-        // /cajas ni /uso-vehiculos. Sin /cajas no llegan los años del filtro:
-        // se ofrecen el actual y el anterior (default = año actual).
-        const anioActual = new Date().getFullYear();
-        setAniosDisponibles([anioActual - 1, anioActual].filter(a => a >= 2025));
+        // /cajas ni /uso-vehiculos. Los años los resuelve el effect de
+        // preflight de abajo (UNA vez por cliente); acá no hay nada que
+        // refrescar por filtro.
         setCargando(false);
       } else {
         obtenerDatos();
@@ -1292,6 +1295,45 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtrosAplicados, clienteId]);
+
+  // (2026-12-30) Preflight de AÑOS del portal externo — corre UNA vez por
+  // cliente, ANTES del primer fetch de /guias (que queda gateado por
+  // `aniosResueltos`): se consultan los años CON guías (endpoint liviano
+  // /anios) y el default es el año actual SOLO si ya tiene guías; si no, el
+  // ÚLTIMO año con datos (el 1-enero el dashboard abre con el año anterior,
+  // no vacío). El dropdown además ofrece TODO el histórico (antes solo
+  // [año-1, año actual] — en 2028 el 2026 desaparecía del filtro).
+  useEffect(() => {
+    if (!cliente || !modoExterno) return;
+    let vigente = true;
+    (async () => {
+      const anioActual = new Date().getFullYear();
+      const fallback = [anioActual - 1, anioActual].filter(a => a >= 2025);
+      try {
+        const res = await fetchAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/indicadores-cliente/${clienteId}/anios`);
+        const data = await res.json();
+        const anios: number[] = (data?.data?.anios || []).map((a: unknown) => Number(a)).filter((a: number) => Number.isInteger(a));
+        if (!vigente) return;
+        setAniosDisponibles(anios.length ? anios : fallback);
+        const porDefecto = anios.length
+          ? (anios.includes(anioActual) ? anioActual : Math.max(...anios))
+          : anioActual;
+        // Solo si el default de arrastre (año calendario) no es el resuelto:
+        // el usuario todavía no ha tocado nada (es la carga inicial).
+        setAniosSeleccionados([porDefecto]);
+        setFiltrosAplicados({ anios: [porDefecto], meses: [] });
+      } catch {
+        if (vigente) setAniosDisponibles(fallback);  // backend viejo o error: como antes
+      } finally {
+        if (vigente) {
+          setAniosResueltos(true);
+          setCargando(false);
+        }
+      }
+    })();
+    return () => { vigente = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clienteId]);
 
   // Al cambiar la trazabilidad del uso, re-consultar (el backend busca en
   // TODO el histórico: los filtros de Año/Mes no aplican a esa consulta).
@@ -1341,9 +1383,12 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   // portal también re-consulta: con `dia` el backend recalcula TODO el
   // payload para ese día (resumen, series y OT por ciudad/destinatario).
   useEffect(() => {
-    if (cliente && !trazaActiva) obtenerInformeGuias();
+    // (2026-12-30) `aniosResueltos`: en el portal externo el primer fetch
+    // espera a conocer el año con datos (default) — sin esto se consultaba el
+    // año calendario vacío y luego se re-consultaba el bueno.
+    if (cliente && !trazaActiva && aniosResueltos) obtenerInformeGuias();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtrosAplicados, clienteId, diaOT, diaCampoOT, destAplicado, tipoServAplicado]);
+  }, [filtrosAplicados, clienteId, diaOT, diaCampoOT, destAplicado, tipoServAplicado, aniosResueltos]);
 
   const alternarInforme = () => {
     setInformeAbierto(o => !o);
@@ -1459,12 +1504,17 @@ const DashboardCliente: React.FC<{ clienteId: string; modoExterno?: boolean }> =
   // (2026-12-18, ajuste del área) «Limpiar filtros» vuelve al estado INICIAL
   // de la página (los defaults de carga), NO al histórico vacío: año actual,
   // sin mes, y el «CARGA» por defecto del portal externo de Kabi.
+  // (2026-12-30) El año default = el actual SOLO si ya tiene guías; si no, el
+  // último año con datos (mismo criterio de la carga inicial del portal).
   const limpiarFiltros = () => {
     const anioActual = new Date().getFullYear();
+    const porDefecto = !aniosDisponibles.length || aniosDisponibles.includes(anioActual)
+      ? anioActual
+      : Math.max(...aniosDisponibles);
     const tiposDefault = modoExterno && clienteId === 'fresenius-kabi' ? ['CARGA'] : [];
-    setAniosSeleccionados([anioActual]);
+    setAniosSeleccionados([porDefecto]);
     setMesesSeleccionados([]);
-    setFiltrosAplicados({ anios: [anioActual], meses: [] });
+    setFiltrosAplicados({ anios: [porDefecto], meses: [] });
     setDiaOT(null);
     setVistaOT('mensual');
     setGrupoSeleccionado(null);

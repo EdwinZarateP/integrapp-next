@@ -612,8 +612,8 @@ const FmcEjecucionV3P: React.FC = () => {
               <thead>
                 <tr>
                   <th>Código</th><th>Cliente</th><th>Ciudad</th><th>Divipola</th><th>Ruta (planeación)</th>
-                  <th>CEDI</th><th>F. Ruta</th><th>F. Preferente</th><th>Δ días</th>
-                  <th>Estado</th><th>Entrega</th><th>Piezas</th><th>Peso</th><th>Estado TMS</th><th>F. Entrega</th>
+                  <th>CEDI</th><th>F. Ruta</th><th>F. Preferente</th><th>Δ días</th><th>F. Entrega</th>
+                  <th>Estado</th><th>Entrega</th><th>Piezas</th><th>Peso</th><th>Estado TMS</th>
                 </tr>
               </thead>
               <tbody>
@@ -638,6 +638,9 @@ const FmcEjecucionV3P: React.FC = () => {
                     <td className={p.estado === 'FUERA_DE_RUTA_LOGICA' ? 'EV3-delta' : ''}>
                       {p.delta_dias !== null ? `${p.delta_dias > 0 ? '+' : ''}${p.delta_dias}` : '—'}
                     </td>
+                    <td className={p.fecha_entrega && p.fecha_preferente && p.fecha_entrega > p.fecha_preferente ? 'EV3-tarde' : ''}>
+                      {fmtFecha(p.fecha_entrega)}
+                    </td>
                     <td>
                       <span className={`EV3-badge ${ESTADOS_V3[p.estado]?.clase || ''}`}>
                         {ESTADOS_V3[p.estado]?.etiqueta || p.estado}
@@ -654,9 +657,6 @@ const FmcEjecucionV3P: React.FC = () => {
                     <td>{p.piezas ?? '—'}</td>
                     <td>{p.peso_real !== null && p.peso_real !== undefined ? Number(p.peso_real).toLocaleString('es-CO') : '—'}</td>
                     <td className="EV3-trunc" title={p.estado_pedido}>{p.estado_pedido || '—'}</td>
-                    <td className={p.fecha_entrega && p.fecha_preferente && p.fecha_entrega > p.fecha_preferente ? 'EV3-tarde' : ''}>
-                      {fmtFecha(p.fecha_entrega)}
-                    </td>
                   </tr>
                 ))}
               </tbody>
